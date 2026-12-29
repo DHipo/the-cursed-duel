@@ -67,6 +67,7 @@ pub struct PlayerInputFrame {
     pub heavy_down: bool,
     pub guard_just_pressed: bool,
     pub guard_down: bool,
+    pub charge_down: bool,
 }
 
 impl PlayerInputFrame {
@@ -79,6 +80,7 @@ impl PlayerInputFrame {
         heavy_down: false,
         guard_just_pressed: false,
         guard_down: false,
+        charge_down: false,
     };
 }
 
