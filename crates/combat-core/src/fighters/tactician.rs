@@ -1,44 +1,32 @@
-use super::common::{DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS};
-use super::{AiProfile, FighterSpec, FighterStats, PowerTier};
+use super::common::COMMON_NORMALS;
+use super::{AiProfile, FighterSpec, FighterStats, Movement, PowerTier};
 use crate::casting::{BoostKeys, TickWindow};
 use crate::combat::HitstunKind;
+use crate::impact::{Impact, Reaction};
 use crate::input_buffer::ButtonMask;
-use crate::moves::{MoveId, MoveMotion, MovePayload, MoveSpec, TechniqueRoute};
-use crate::projectiles::{ProjectileKind, ProjectileReaction, ProjectileSpec};
+use crate::moves::{Action, MoveId, MoveSpec, at, on};
+use crate::projectiles::{ProjectileShape, ProjectileSpec};
 
-const TECHNIQUES: [TechniqueRoute; 2] = [
-    TechniqueRoute {
-        direction: None,
-        button: ButtonMask::HEAVY,
-        move_id: MoveId::RepulsorBlast,
-    },
-    TechniqueRoute {
-        direction: None,
-        button: ButtonMask::LIGHT,
-        move_id: MoveId::GravityPullOrb,
-    },
-];
+// Fighter card
 
-pub(super) const SPEC: FighterSpec = FighterSpec {
+pub const SPEC: FighterSpec = FighterSpec {
     label: "Arcane Tactician",
     stats: FighterStats {
         power: PowerTier::Standard,
-        max_hp: 1000,
-        damage_percent: 100,
-        speed_percent: 100,
-        max_energy: 1000,
-        starting_energy: 300,
-        energy_regen: 4,
+        ..FighterStats::DEFAULT
     },
-    homing_dash_speed_scale: 1.00,
-    sidestep_speed_scale: 1.12,
+    movement: Movement {
+        sidestep_percent: 112,
+        ..Movement::DEFAULT
+    },
     perfect_hit_charge: TickWindow { start: 21, end: 22 },
     boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_A],
-    ground_techniques: &TECHNIQUES,
-    ground_starters: &DEFAULT_GROUND_STARTERS,
-    air_starters: &DEFAULT_AIR_STARTERS,
-    combo_overrides: &[],
-    ai_profile: AiProfile {
+    normals: &COMMON_NORMALS,
+    techniques: &[
+        on(ButtonMask::HEAVY, MoveId::RepulsorBlast),
+        on(ButtonMask::LIGHT, MoveId::GravityPullOrb),
+    ],
+    ai: AiProfile {
         preferred_distance: 7.0,
         aggression: 70,
         technique: 92,
@@ -47,68 +35,72 @@ pub(super) const SPEC: FighterSpec = FighterSpec {
     },
 };
 
-pub(crate) static GRAVITY_PULL_ORB_SPEC: MoveSpec = MoveSpec {
-    label: "GravityPull",
-    startup_ticks: 9,
-    active_ticks: 2,
-    recovery_ticks: 14,
-    startup_homing_deg_per_tick: 16.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 220,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::GravityPull),
-    cancel_routes: &[],
-    technique_window: None,
-};
+// Techniques
 
 pub(crate) static REPULSOR_BLAST_SPEC: MoveSpec = MoveSpec {
     label: "RepulsorBlast",
-    startup_ticks: 11,
-    active_ticks: 2,
-    recovery_ticks: 16,
-    startup_homing_deg_per_tick: 14.0,
-    airborne_move: false,
-    super_armor_startup: false,
+    startup: 11,
+    active: 2,
+    recovery: 16,
     energy_cost: 280,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::Repulsor),
-    cancel_routes: &[],
-    technique_window: None,
+    turn_per_tick: 14.0,
+    actions: &[at(12, Action::Shoot(&REPULSOR_PROJECTILE))],
+    ..MoveSpec::DEFAULT
 };
 
-pub(crate) const GRAVITY_PULL_PROJECTILE: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::GravityPullOrb,
-    speed: 15.5,
-    homing_deg_per_tick: 2.5,
-    radius: 0.62,
-    lifetime_ticks: 72,
-    damage: 75,
-    hitstop_ticks: 8,
-    blockstun_ticks: 11,
-    reaction: ProjectileReaction {
-        kind: HitstunKind::Pulled,
-        stun_ticks: 24,
-        speed_away: -13.5,
-        speed_y: 2.5,
-    },
-    planted_echo_damage: None,
+pub(crate) static GRAVITY_PULL_ORB_SPEC: MoveSpec = MoveSpec {
+    label: "GravityPull",
+    startup: 9,
+    active: 2,
+    recovery: 14,
+    energy_cost: 220,
+    turn_per_tick: 16.0,
+    actions: &[at(10, Action::Shoot(&GRAVITY_PULL_PROJECTILE))],
+    ..MoveSpec::DEFAULT
 };
 
-pub(crate) const REPULSOR_PROJECTILE: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::RepulsorBlast,
+// Pieces
+
+pub(crate) static REPULSOR_PROJECTILE: ProjectileSpec = ProjectileSpec {
+    shape: ProjectileShape::Orb,
     speed: 25.0,
     homing_deg_per_tick: 0.0,
     radius: 0.58,
     lifetime_ticks: 55,
+    on_hit: &REPULSOR_IMPACT,
+};
+
+const REPULSOR_IMPACT: Impact = Impact {
     damage: 145,
-    hitstop_ticks: 13,
-    blockstun_ticks: 15,
-    reaction: ProjectileReaction {
+    hitstop: 13,
+    blockstun: 15,
+    reaction: Reaction::Stun {
         kind: HitstunKind::HeavyKnockback,
-        stun_ticks: 34,
-        speed_away: 18.5,
-        speed_y: 4.0,
+        ticks: 34,
+        push: 18.5,
+        lift: 4.0,
     },
-    planted_echo_damage: None,
+    ..Impact::DEFAULT
+};
+
+pub(crate) static GRAVITY_PULL_PROJECTILE: ProjectileSpec = ProjectileSpec {
+    shape: ProjectileShape::Orb,
+    speed: 15.5,
+    homing_deg_per_tick: 2.5,
+    radius: 0.62,
+    lifetime_ticks: 72,
+    on_hit: &GRAVITY_PULL_IMPACT,
+};
+
+const GRAVITY_PULL_IMPACT: Impact = Impact {
+    damage: 75,
+    hitstop: 8,
+    blockstun: 11,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Pulled,
+        ticks: 24,
+        push: -13.5,
+        lift: 2.5,
+    },
+    ..Impact::DEFAULT
 };

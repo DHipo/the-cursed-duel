@@ -1,9 +1,9 @@
 //! Every visible Spanish string and formatter for the fight screen.
 
 use combat_core::{
-    ActionState, AiLevel, CastPower, CombatEvent, EffectId, FighterSlot, FighterState,
-    FrameStateKind, LocomotionState, MatchupOutlook, PowerTier, RelDir, RoundEnd, SIMULATION_HZ,
-    StepDirection, VANISH_ENERGY_COST,
+    ActionState, AiLevel, CastPower, CombatEvent, FighterSlot, FighterState, FrameStateKind,
+    LocomotionState, MatchupOutlook, PowerTier, RelDir, RoundEnd, SIMULATION_HZ, StepDirection,
+    VANISH_ENERGY_COST,
 };
 
 use super::controls::ControlAction;
@@ -28,17 +28,10 @@ pub fn fighter_panel_name(slot: FighterSlot, name: &str) -> String {
 }
 
 #[must_use]
-pub const fn effect_name(id: EffectId) -> &'static str {
-    match id {
-        EffectId::Momentum => "IMPULSO",
-    }
-}
-
-#[must_use]
 pub fn effect(effect: EffectModel) -> String {
     format!(
         "{} {}.{} s",
-        effect_name(effect.id),
+        effect.label,
         effect.tenths_left / 10,
         effect.tenths_left % 10
     )
@@ -514,7 +507,7 @@ pub fn lab_effects(fighter: &FighterState) -> String {
         let tenths = ((u32::from(active.ticks_left) * 10 + hz / 2) / hz).max(1);
         parts.push(format!(
             "{} {}.{} s",
-            effect_name(active.id),
+            active.spec.label,
             tenths / 10,
             tenths % 10
         ));
@@ -636,14 +629,14 @@ mod tests {
     fn effect_formats_name_and_tenths_in_spanish() {
         assert_eq!(
             effect(EffectModel {
-                id: EffectId::Momentum,
+                label: combat_core::MOMENTUM.label,
                 tenths_left: 42,
             }),
             "IMPULSO 4.2 s"
         );
         assert_eq!(
             effect(EffectModel {
-                id: EffectId::Momentum,
+                label: combat_core::MOMENTUM.label,
                 tenths_left: 100,
             }),
             "IMPULSO 10.0 s"

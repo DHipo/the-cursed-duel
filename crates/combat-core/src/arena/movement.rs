@@ -40,7 +40,7 @@ pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, oppone
             stop_distance,
         } => {
             if spec.is_startup(tick) {
-                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+                rotate_startup_facing(fighter, opponent_pos, spec.turn_per_tick);
                 let step = speed * DT_SECONDS;
                 let dist_xz = Vec2::new(
                     opponent_pos.x - fighter.position.x,
@@ -65,7 +65,7 @@ pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, oppone
         }
         MoveMotion::Stationary => {
             if spec.is_startup(tick) {
-                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+                rotate_startup_facing(fighter, opponent_pos, spec.turn_per_tick);
             }
             fighter.velocity = Vec3::ZERO;
         }

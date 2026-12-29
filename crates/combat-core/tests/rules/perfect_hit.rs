@@ -46,8 +46,8 @@ fn perfect_hit_triggers_in_just_frame_window_and_activates_momentum() {
     assert!(landed);
     assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - PERFECT_HIT_DAMAGE);
     assert_eq!(
-        sim.p1().effect_ticks_left(EffectId::Momentum),
-        Some(effect_spec(EffectId::Momentum).duration_ticks)
+        sim.p1().effect_ticks_left(&MOMENTUM),
+        Some(MOMENTUM.duration_ticks)
     );
     assert!(sim.p1().energy > sim.p1().stats().starting_energy);
 }
@@ -83,8 +83,8 @@ fn normal_hit_becomes_perfect_hit_when_pressed_on_impact() {
         let sim = jab_with_follow_up_press(close_range_duel(), Some(lead));
         assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 90, "lead={lead}");
         assert_eq!(
-            sim.p1().effect_ticks_left(EffectId::Momentum),
-            Some(effect_spec(EffectId::Momentum).duration_ticks)
+            sim.p1().effect_ticks_left(&MOMENTUM),
+            Some(MOMENTUM.duration_ticks)
         );
     }
 }
@@ -93,7 +93,7 @@ fn normal_hit_becomes_perfect_hit_when_pressed_on_impact() {
 fn follow_up_press_outside_perfect_window_is_a_normal_hit() {
     let sim = jab_with_follow_up_press(close_range_duel(), Some(3));
     assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 45);
-    assert_eq!(sim.p1().effect_ticks_left(EffectId::Momentum), None);
+    assert_eq!(sim.p1().effect_ticks_left(&MOMENTUM), None);
 }
 
 #[test]

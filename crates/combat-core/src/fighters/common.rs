@@ -1,10 +1,37 @@
+use super::NormalMoves;
+use crate::combat::HitstunKind;
+use crate::impact::{Impact, Reaction};
 use crate::input_buffer::{ButtonMask, RelDir};
 use crate::moves::{
-    CancelCondition, CancelRoute, CancelTarget, CancelTrigger, CancelWindow, GuardBreak,
-    HitReaction, MeleeStrike, MoveId, MoveMotion, MovePayload, MoveSpec, StarterRoute,
+    Action, Area, CancelCondition, CancelRoute, CancelTarget, CancelTrigger, CancelWindow, MoveId,
+    MoveMotion, MoveSpec, StarterRoute, at,
 };
 
 pub(super) const DEFAULT_STEP_STOP_DISTANCE: f32 = 1.05;
+
+pub(super) const fn step(speed: f32) -> MoveMotion {
+    MoveMotion::StartupStep {
+        speed,
+        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
+    }
+}
+
+const GROUND_NORMAL: MoveSpec = MoveSpec {
+    can_perfect_hit: true,
+    ..MoveSpec::DEFAULT
+};
+
+const AIR_NORMAL: MoveSpec = MoveSpec {
+    airborne: true,
+    ..GROUND_NORMAL
+};
+
+/// Default physical starters and empty cancel overrides shared by standard fighters.
+pub const COMMON_NORMALS: NormalMoves = NormalMoves {
+    ground_starters: &DEFAULT_GROUND_STARTERS,
+    air_starters: &DEFAULT_AIR_STARTERS,
+    combo_overrides: &[],
+};
 
 /// Default grounded starter routes shared by BT3-style fighters.
 pub const DEFAULT_GROUND_STARTERS: [StarterRoute; 4] = [
@@ -181,377 +208,393 @@ const AIR_RUSH2_CANCELS: [CancelRoute; 1] = [CancelRoute {
     target: CancelTarget::Move(MoveId::AirSmashDown),
 }];
 
+const RUSH1_IMPACT: Impact = Impact {
+    damage: 45,
+    hitstop: 5,
+    blockstun: 11,
+    energy_on_hit: 35,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Light,
+        ticks: 16,
+        push: 3.0,
+        lift: 0.0,
+    },
+    ..Impact::DEFAULT
+};
+
+const RUSH2_IMPACT: Impact = Impact {
+    damage: 55,
+    hitstop: 6,
+    blockstun: 12,
+    energy_on_hit: 40,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Light,
+        ticks: 18,
+        push: 3.2,
+        lift: 0.0,
+    },
+    ..Impact::DEFAULT
+};
+
+const RUSH3_IMPACT: Impact = Impact {
+    damage: 70,
+    hitstop: 7,
+    blockstun: 13,
+    energy_on_hit: 45,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Light,
+        ticks: 21,
+        push: 3.8,
+        lift: 0.0,
+    },
+    ..Impact::DEFAULT
+};
+
+const RUSH_FINISHER_IMPACT: Impact = Impact {
+    damage: 110,
+    hitstop: 11,
+    blockstun: 14,
+    energy_on_hit: 55,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::HeavyKnockback,
+        ticks: 28,
+        push: 13.5,
+        lift: 3.2,
+    },
+    ..Impact::DEFAULT
+};
+
+const HEAVY_SMASH_NORMAL: Impact = Impact {
+    damage: 120,
+    hitstop: 10,
+    blockstun: 15,
+    energy_on_hit: 55,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::HeavyKnockback,
+        ticks: 32,
+        push: 15.0,
+        lift: 3.8,
+    },
+    ..Impact::DEFAULT
+};
+
+const HEAVY_SMASH_CHARGED: Impact = Impact {
+    damage: 175,
+    hitstop: 15,
+    breaks_guard: true,
+    ..HEAVY_SMASH_NORMAL
+};
+
+const HEAVY_SMASH_IMPACT: Impact = Impact {
+    when_charged: Some(&HEAVY_SMASH_CHARGED),
+    ..HEAVY_SMASH_NORMAL
+};
+
+const LIFT_STRIKE_IMPACT: Impact = Impact {
+    damage: 95,
+    hitstop: 11,
+    blockstun: 10,
+    energy_on_hit: 45,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Launched,
+        ticks: 44,
+        push: 2.0,
+        lift: 12.0,
+    },
+    ..Impact::DEFAULT
+};
+
+const SWEEP_KICK_IMPACT: Impact = Impact {
+    damage: 90,
+    hitstop: 9,
+    blockstun: 11,
+    energy_on_hit: 45,
+    reaction: Reaction::Knockdown { ticks: 26 },
+    ..Impact::DEFAULT
+};
+
+const AIR_RUSH1_IMPACT: Impact = Impact {
+    damage: 50,
+    hitstop: 5,
+    blockstun: 10,
+    energy_on_hit: 35,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Launched,
+        ticks: 24,
+        push: 1.6,
+        lift: 4.5,
+    },
+    ..Impact::DEFAULT
+};
+
+const AIR_RUSH2_IMPACT: Impact = Impact {
+    damage: 65,
+    hitstop: 6,
+    blockstun: 11,
+    energy_on_hit: 40,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Launched,
+        ticks: 26,
+        push: 1.8,
+        lift: 4.8,
+    },
+    ..Impact::DEFAULT
+};
+
+const AIR_SMASH_DOWN_IMPACT: Impact = Impact {
+    damage: 125,
+    hitstop: 13,
+    blockstun: 14,
+    energy_on_hit: 50,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::MeteorSlam,
+        ticks: 30,
+        push: 6.0,
+        lift: -16.0,
+    },
+    ..Impact::DEFAULT
+};
+
 pub(crate) static RUSH1_SPEC: MoveSpec = MoveSpec {
     label: "Rush1",
-    startup_ticks: 5,
-    active_ticks: 3,
-    recovery_ticks: 10,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 5.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.95,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.52,
-        base_damage: 45,
-        charged_damage: 45,
-        hitstop_ticks: 5,
-        charged_hitstop_ticks: 5,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 35,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 16,
-            pushback_speed: 3.0,
-        },
-    }),
+    startup: 5,
+    active: 3,
+    recovery: 10,
+    turn_per_tick: 12.0,
+    motion: step(5.0),
+    actions: &[at(
+        6,
+        Action::Strike(
+            Area {
+                forward: 0.95,
+                height: 1.05,
+                radius: 0.52,
+            },
+            &RUSH1_IMPACT,
+        ),
+    )],
     cancel_routes: &RUSH1_CANCELS,
     technique_window: Some(CancelWindow {
         start_tick: 6,
         end_tick: 15,
         condition: CancelCondition::OnHitOrBlock,
     }),
+    ..GROUND_NORMAL
 };
 
 pub(crate) static RUSH2_SPEC: MoveSpec = MoveSpec {
     label: "Rush2",
-    startup_ticks: 6,
-    active_ticks: 3,
-    recovery_ticks: 12,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 5.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.54,
-        base_damage: 55,
-        charged_damage: 55,
-        hitstop_ticks: 6,
-        charged_hitstop_ticks: 6,
-        blockstun_ticks: 12,
-        energy_gain_on_hit: 40,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 18,
-            pushback_speed: 3.2,
-        },
-    }),
+    startup: 6,
+    active: 3,
+    recovery: 12,
+    turn_per_tick: 12.0,
+    motion: step(5.5),
+    actions: &[at(
+        7,
+        Action::Strike(
+            Area {
+                forward: 1.00,
+                height: 1.05,
+                radius: 0.54,
+            },
+            &RUSH2_IMPACT,
+        ),
+    )],
     cancel_routes: &RUSH2_CANCELS,
     technique_window: Some(CancelWindow {
         start_tick: 7,
         end_tick: 18,
         condition: CancelCondition::OnHitOrBlock,
     }),
+    ..GROUND_NORMAL
 };
 
 pub(crate) static RUSH3_SPEC: MoveSpec = MoveSpec {
     label: "Rush3",
-    startup_ticks: 7,
-    active_ticks: 4,
-    recovery_ticks: 14,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.58,
-        base_damage: 70,
-        charged_damage: 70,
-        hitstop_ticks: 7,
-        charged_hitstop_ticks: 7,
-        blockstun_ticks: 13,
-        energy_gain_on_hit: 45,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 21,
-            pushback_speed: 3.8,
-        },
-    }),
+    startup: 7,
+    active: 4,
+    recovery: 14,
+    turn_per_tick: 10.0,
+    motion: step(6.0),
+    actions: &[at(
+        8,
+        Action::Strike(
+            Area {
+                forward: 1.05,
+                height: 1.10,
+                radius: 0.58,
+            },
+            &RUSH3_IMPACT,
+        ),
+    )],
     cancel_routes: &RUSH3_CANCELS,
     technique_window: Some(CancelWindow {
         start_tick: 8,
         end_tick: 22,
         condition: CancelCondition::OnHitOrBlock,
     }),
+    ..GROUND_NORMAL
 };
 
 pub(crate) static RUSH_FINISHER_SPEC: MoveSpec = MoveSpec {
     label: "RushFinisher",
-    startup_ticks: 8,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 9.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 7.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.10,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.62,
-        base_damage: 110,
-        charged_damage: 110,
-        hitstop_ticks: 11,
-        charged_hitstop_ticks: 11,
-        blockstun_ticks: 14,
-        energy_gain_on_hit: 55,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::HeavyKnockback {
-            stun_ticks: 28,
-            speed_xz: 13.5,
-            speed_y: 3.2,
-        },
-    }),
-    cancel_routes: &[],
-    technique_window: None,
+    startup: 8,
+    active: 4,
+    recovery: 18,
+    turn_per_tick: 9.0,
+    motion: step(7.0),
+    actions: &[at(
+        9,
+        Action::Strike(
+            Area {
+                forward: 1.10,
+                height: 1.10,
+                radius: 0.62,
+            },
+            &RUSH_FINISHER_IMPACT,
+        ),
+    )],
+    ..GROUND_NORMAL
 };
 
 pub(crate) static HEAVY_SMASH_SPEC: MoveSpec = MoveSpec {
     label: "HeavySmash",
-    startup_ticks: 10,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 8.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 7.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.10,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.65,
-        base_damage: 120,
-        charged_damage: 175,
-        hitstop_ticks: 10,
-        charged_hitstop_ticks: 15,
-        blockstun_ticks: 15,
-        energy_gain_on_hit: 55,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::WhenCharged,
-        reaction: HitReaction::HeavyKnockback {
-            stun_ticks: 32,
-            speed_xz: 15.0,
-            speed_y: 3.8,
-        },
-    }),
-    cancel_routes: &[],
-    technique_window: None,
+    startup: 10,
+    active: 4,
+    recovery: 18,
+    turn_per_tick: 8.0,
+    motion: step(7.5),
+    actions: &[at(
+        11,
+        Action::Strike(
+            Area {
+                forward: 1.10,
+                height: 1.05,
+                radius: 0.65,
+            },
+            &HEAVY_SMASH_IMPACT,
+        ),
+    )],
+    ..GROUND_NORMAL
 };
 
 pub(crate) static LIFT_STRIKE_SPEC: MoveSpec = MoveSpec {
     label: "LiftStrike",
-    startup_ticks: 9,
-    active_ticks: 4,
-    recovery_ticks: 17,
-    startup_homing_deg_per_tick: 9.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.60,
-        base_damage: 95,
-        charged_damage: 95,
-        hitstop_ticks: 11,
-        charged_hitstop_ticks: 11,
-        blockstun_ticks: 10,
-        energy_gain_on_hit: 45,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::Launch {
-            stun_ticks: 44,
-            speed_xz: 2.0,
-            speed_y: 12.0,
-        },
-    }),
+    startup: 9,
+    active: 4,
+    recovery: 17,
+    turn_per_tick: 9.0,
+    motion: step(6.0),
+    actions: &[at(
+        10,
+        Action::Strike(
+            Area {
+                forward: 1.00,
+                height: 1.10,
+                radius: 0.60,
+            },
+            &LIFT_STRIKE_IMPACT,
+        ),
+    )],
     cancel_routes: &LIFT_STRIKE_CANCELS,
-    technique_window: None,
+    ..GROUND_NORMAL
 };
 
 pub(crate) static SWEEP_KICK_SPEC: MoveSpec = MoveSpec {
     label: "SweepKick",
-    startup_ticks: 10,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 8.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 5.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 0.45,
-        hitbox_radius: 0.60,
-        base_damage: 90,
-        charged_damage: 90,
-        hitstop_ticks: 9,
-        charged_hitstop_ticks: 9,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 45,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::SweepKnockdown {
-            knockdown_ticks: 26,
-        },
-    }),
-    cancel_routes: &[],
-    technique_window: None,
+    startup: 10,
+    active: 4,
+    recovery: 18,
+    turn_per_tick: 8.0,
+    motion: step(5.0),
+    actions: &[at(
+        11,
+        Action::Strike(
+            Area {
+                forward: 1.05,
+                height: 0.45,
+                radius: 0.60,
+            },
+            &SWEEP_KICK_IMPACT,
+        ),
+    )],
+    ..GROUND_NORMAL
 };
 
 pub(crate) static AIR_PURSUIT_SPEC: MoveSpec = MoveSpec {
     label: "AirPursuit",
-    startup_ticks: 14,
-    active_ticks: 0,
-    recovery_ticks: 0,
-    startup_homing_deg_per_tick: 25.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    energy_cost: 0,
+    startup: 14,
+    turn_per_tick: 25.0,
+    airborne: true,
     motion: MoveMotion::Pursuit3D {
         speed: 22.0,
         stop_distance: 1.25,
     },
-    payload: MovePayload::Movement,
     cancel_routes: &AIR_PURSUIT_CANCELS,
-    technique_window: None,
+    ..MoveSpec::DEFAULT
 };
 
 pub(crate) static AIR_RUSH1_SPEC: MoveSpec = MoveSpec {
     label: "AirRush1",
-    startup_ticks: 5,
-    active_ticks: 3,
-    recovery_ticks: 10,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 4.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.95,
-        hitbox_height: 1.00,
-        hitbox_radius: 0.56,
-        base_damage: 50,
-        charged_damage: 50,
-        hitstop_ticks: 5,
-        charged_hitstop_ticks: 5,
-        blockstun_ticks: 10,
-        energy_gain_on_hit: 35,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::AirJuggle {
-            stun_ticks: 24,
-            speed_xz: 1.6,
-            speed_y: 4.5,
-        },
-    }),
+    startup: 5,
+    active: 3,
+    recovery: 10,
+    turn_per_tick: 12.0,
+    motion: step(4.5),
+    actions: &[at(
+        6,
+        Action::Strike(
+            Area {
+                forward: 0.95,
+                height: 1.00,
+                radius: 0.56,
+            },
+            &AIR_RUSH1_IMPACT,
+        ),
+    )],
     cancel_routes: &AIR_RUSH1_CANCELS,
-    technique_window: None,
+    ..AIR_NORMAL
 };
 
 pub(crate) static AIR_RUSH2_SPEC: MoveSpec = MoveSpec {
     label: "AirRush2",
-    startup_ticks: 6,
-    active_ticks: 3,
-    recovery_ticks: 11,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 4.8,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.00,
-        hitbox_radius: 0.58,
-        base_damage: 65,
-        charged_damage: 65,
-        hitstop_ticks: 6,
-        charged_hitstop_ticks: 6,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 40,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::AirJuggle {
-            stun_ticks: 26,
-            speed_xz: 1.8,
-            speed_y: 4.8,
-        },
-    }),
+    startup: 6,
+    active: 3,
+    recovery: 11,
+    turn_per_tick: 12.0,
+    motion: step(4.8),
+    actions: &[at(
+        7,
+        Action::Strike(
+            Area {
+                forward: 1.00,
+                height: 1.00,
+                radius: 0.58,
+            },
+            &AIR_RUSH2_IMPACT,
+        ),
+    )],
     cancel_routes: &AIR_RUSH2_CANCELS,
-    technique_window: None,
+    ..AIR_NORMAL
 };
 
 pub(crate) static AIR_SMASH_DOWN_SPEC: MoveSpec = MoveSpec {
     label: "AirSmashDown",
-    startup_ticks: 8,
-    active_ticks: 4,
-    recovery_ticks: 16,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    energy_cost: 0,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 0.95,
-        hitbox_radius: 0.65,
-        base_damage: 125,
-        charged_damage: 125,
-        hitstop_ticks: 13,
-        charged_hitstop_ticks: 13,
-        blockstun_ticks: 14,
-        energy_gain_on_hit: 50,
-        can_perfect_hit: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::MeteorSlam {
-            stun_ticks: 30,
-            speed_xz: 6.0,
-            speed_y: -16.0,
-        },
-    }),
-    cancel_routes: &[],
-    technique_window: None,
+    startup: 8,
+    active: 4,
+    recovery: 16,
+    turn_per_tick: 10.0,
+    motion: step(6.0),
+    actions: &[at(
+        9,
+        Action::Strike(
+            Area {
+                forward: 1.05,
+                height: 0.95,
+                radius: 0.65,
+            },
+            &AIR_SMASH_DOWN_IMPACT,
+        ),
+    )],
+    ..AIR_NORMAL
 };

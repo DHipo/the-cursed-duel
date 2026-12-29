@@ -7,11 +7,78 @@ use crate::economy::{
     BLOCK_ENERGY_GAIN, ENERGY_REGEN_INTERVAL_TICKS, PERFECT_HIT_DAMAGE, VANISH_ENERGY_COST,
     WALL_SLAM_BONUS_DAMAGE,
 };
+use crate::fighters::brawler::ECHO_DETONATION;
 use crate::fighters::{FighterArchetype, FighterStats, PowerTier, fighter_spec};
+use crate::impact::PlantedImpact;
 use crate::input::{DualInputFrame, FighterSlot, LockOnMoveInput, PlayerInputFrame};
 use crate::locomotion::LocomotionState;
 use crate::moves::{HEAVY_FULL_CHARGE_TICKS, MoveId, move_spec};
-use crate::projectiles::{DelayedEcho, ECHO_CHIP_DAMAGE, ECHO_DAMAGE};
+
+static TEST_DAMAGE_DEALT: EffectSpec = EffectSpec {
+    label: "DMG+",
+    duration_ticks: 60,
+    modifiers: &[Modifier::DamageDealt(50)],
+};
+
+static TEST_DAMAGE_DEALT_EXTRA: EffectSpec = EffectSpec {
+    label: "DMG++",
+    duration_ticks: 60,
+    modifiers: &[Modifier::DamageDealt(20)],
+};
+
+static TEST_DAMAGE_TAKEN: EffectSpec = EffectSpec {
+    label: "VULN",
+    duration_ticks: 60,
+    modifiers: &[Modifier::DamageTaken(50)],
+};
+
+static TEST_SPEED: EffectSpec = EffectSpec {
+    label: "HASTE",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Speed(50)],
+};
+
+static TEST_ENERGY_GAIN: EffectSpec = EffectSpec {
+    label: "GAIN+",
+    duration_ticks: 60,
+    modifiers: &[Modifier::EnergyGain(50)],
+};
+
+static TEST_ENERGY_COST: EffectSpec = EffectSpec {
+    label: "COST+",
+    duration_ticks: 60,
+    modifiers: &[Modifier::EnergyCost(50)],
+};
+
+static TEST_NO_GUARD: EffectSpec = EffectSpec {
+    label: "NO GUARD",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Disable(Capability::Guard)],
+};
+
+static TEST_NO_VANISH: EffectSpec = EffectSpec {
+    label: "NO VANISH",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Disable(Capability::Vanish)],
+};
+
+static TEST_NO_TECHNIQUES: EffectSpec = EffectSpec {
+    label: "SILENCE",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Disable(Capability::Techniques)],
+};
+
+static TEST_NO_JUMP: EffectSpec = EffectSpec {
+    label: "GROUNDED",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Disable(Capability::Jump)],
+};
+
+static TEST_NO_DASH: EffectSpec = EffectSpec {
+    label: "SNARED",
+    duration_ticks: 60,
+    modifiers: &[Modifier::Disable(Capability::Dash)],
+};
 
 fn standard_stats() -> FighterStats {
     fighter_spec(FighterArchetype::Brawler).stats
@@ -126,7 +193,7 @@ fn modifier_totals_stacks_additively_clamps_zero_and_never_overflows() {
     assert_eq!(huge.outgoing_damage(stats, u16::MAX), u16::MAX);
 
     // Momentum integer rounding matches exact * 4 / 5 and * 5 / 4 for all values.
-    let momentum = ModifierTotals::from_modifiers(effect_spec(EffectId::Momentum).modifiers);
+    let momentum = ModifierTotals::from_modifiers(MOMENTUM.modifiers);
     for base in 0..=1000_u16 {
         assert_eq!(momentum.energy_cost(base), (base * 4) / 5);
         assert_eq!(momentum.energy_gain(base), (base * 5) / 4);
@@ -136,51 +203,71 @@ fn modifier_totals_stacks_additively_clamps_zero_and_never_overflows() {
 #[test]
 fn active_effects_refresh_keeps_longer_duration() {
     let mut effects = ActiveEffects::new();
-    assert_eq!(effects.apply(EffectId::Momentum, 100), None);
-    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(100));
+    assert_eq!(effects.apply(&MOMENTUM, 100), None);
+    assert_eq!(effects.ticks_left(&MOMENTUM), Some(100));
 
     // Shorter refresh does not cut remaining duration.
-    assert_eq!(effects.apply(EffectId::Momentum, 40), None);
-    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(100));
+    assert_eq!(effects.apply(&MOMENTUM, 40), None);
+    assert_eq!(effects.ticks_left(&MOMENTUM), Some(100));
     assert_eq!(effects.len(), 1);
 
     // Longer refresh extends duration without adding a second slot.
-    assert_eq!(effects.apply(EffectId::Momentum, 250), None);
-    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(250));
+    assert_eq!(effects.apply(&MOMENTUM, 250), None);
+    assert_eq!(effects.ticks_left(&MOMENTUM), Some(250));
     assert_eq!(effects.len(), 1);
+}
+
+#[test]
+fn same_effect_matches_equal_specs_at_different_addresses() {
+    const COPY_A: EffectSpec = EffectSpec {
+        label: "COPY",
+        duration_ticks: 30,
+        modifiers: &[Modifier::Speed(10)],
+    };
+    const COPY_B: EffectSpec = EffectSpec {
+        label: "COPY",
+        duration_ticks: 30,
+        modifiers: &[Modifier::Speed(10)],
+    };
+    let mut effects = ActiveEffects::new();
+    assert_eq!(effects.apply(&COPY_A, 30), None);
+    assert_eq!(effects.apply(&COPY_B, 50), None);
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects.ticks_left(&COPY_A), Some(50));
+    assert_eq!(effects.ticks_left(&COPY_B), Some(50));
 }
 
 #[test]
 fn active_effects_full_list_refreshes_existing_and_evicts_shortest_for_new() {
     let mut effects = ActiveEffects::new();
-    let initial = [
-        (EffectId::Momentum, 50),
-        (EffectId::TestDamageDealt, 30),
-        (EffectId::TestDamageDealtExtra, 10),
-        (EffectId::TestDamageTaken, 40),
-        (EffectId::TestSpeed, 20),
-        (EffectId::TestEnergyGain, 60),
-        (EffectId::TestEnergyCost, 70),
-        (EffectId::TestNoGuard, 80),
+    let initial: [(&'static EffectSpec, u16); 8] = [
+        (&MOMENTUM, 50),
+        (&TEST_DAMAGE_DEALT, 30),
+        (&TEST_DAMAGE_DEALT_EXTRA, 10),
+        (&TEST_DAMAGE_TAKEN, 40),
+        (&TEST_SPEED, 20),
+        (&TEST_ENERGY_GAIN, 60),
+        (&TEST_ENERGY_COST, 70),
+        (&TEST_NO_GUARD, 80),
     ];
     assert_eq!(initial.len(), MAX_ACTIVE_EFFECTS);
-    for (id, ticks) in initial {
-        assert_eq!(effects.apply(id, ticks), None);
+    for (spec, ticks) in initial {
+        assert_eq!(effects.apply(spec, ticks), None);
     }
     assert_eq!(effects.len(), MAX_ACTIVE_EFFECTS);
 
     // Refreshing an already-active effect when full succeeds without eviction.
-    assert_eq!(effects.apply(EffectId::TestSpeed, 95), None);
-    assert_eq!(effects.ticks_left(EffectId::TestSpeed), Some(95));
+    assert_eq!(effects.apply(&TEST_SPEED, 95), None);
+    assert_eq!(effects.ticks_left(&TEST_SPEED), Some(95));
     assert_eq!(effects.len(), MAX_ACTIVE_EFFECTS);
 
     // Adding a brand-new effect when full evicts the shortest remaining one (10 ticks).
     assert_eq!(
-        effects.apply(EffectId::TestNoJump, 45),
-        Some(EffectId::TestDamageDealtExtra)
+        effects.apply(&TEST_NO_JUMP, 45),
+        Some(&TEST_DAMAGE_DEALT_EXTRA)
     );
-    assert_eq!(effects.ticks_left(EffectId::TestDamageDealtExtra), None);
-    assert_eq!(effects.ticks_left(EffectId::TestNoJump), Some(45));
+    assert_eq!(effects.ticks_left(&TEST_DAMAGE_DEALT_EXTRA), None);
+    assert_eq!(effects.ticks_left(&TEST_NO_JUMP), Some(45));
     assert_eq!(effects.len(), MAX_ACTIVE_EFFECTS);
 }
 
@@ -190,14 +277,14 @@ fn damage_dealt_modifier_scales_melee_projectile_echo_and_perfect_hit_after_ceil
     let mut melee = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     melee
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestDamageDealt);
+        .apply_effect(&TEST_DAMAGE_DEALT);
     assert_eq!(land_p1_jab(&mut melee), 67);
 
     // Charged Perfect Hit (ceiling 245 -> +50% = 367, applied after ceiling).
     let mut perfect = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     perfect
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestDamageDealt);
+        .apply_effect(&TEST_DAMAGE_DEALT);
     let _ = perfect.step(p1_only(PlayerInputFrame {
         heavy_just_pressed: true,
         heavy_down: true,
@@ -236,24 +323,25 @@ fn damage_dealt_modifier_scales_melee_projectile_echo_and_perfect_hit_after_ceil
     // EchoSlab spawns on move tick 8 (startup 7 + 1). Apply for 10 ticks so it is active on
     // throw and gone before the slab hits across 7 m (~21 ticks flight).
     proj.fighter_mut(FighterSlot::P1)
-        .apply_effect_for(EffectId::TestDamageDealt, 10);
+        .apply_effect_for(&TEST_DAMAGE_DEALT, 10);
     let hp_before = proj.p2().hp;
     step_n(&mut proj, 60, DualInputFrame::NEUTRAL);
-    assert_eq!(proj.p1().effect_ticks_left(EffectId::TestDamageDealt), None);
+    assert_eq!(proj.p1().effect_ticks_left(&TEST_DAMAGE_DEALT), None);
     let expected_slab = apply_percent(50, 150);
-    let expected_echo = apply_percent(ECHO_DAMAGE, 150);
+    let expected_echo = apply_percent(ECHO_DETONATION.damage, 150);
     assert_eq!(hp_before - proj.p2().hp, expected_slab + expected_echo);
 
     // Blocked echo chip also scales by outgoing damage.
     let mut chip = ArenaSimulation::default_duel();
     chip.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestDamageDealt);
+        .apply_effect(&TEST_DAMAGE_DEALT);
     let p2 = chip.fighter_mut(FighterSlot::P2);
     p2.action = ActionState::Guarding { blockstun_ticks: 0 };
-    p2.pending_echo = Some(DelayedEcho {
+    p2.planted.plant(PlantedImpact {
         attacker: FighterSlot::P1,
         ticks_left: 1,
-        damage: ECHO_DAMAGE,
+        impact: &ECHO_DETONATION,
+        damage: ECHO_DETONATION.damage,
     });
     let hp_before = chip.p2().hp;
     let _ = chip.step(DualInputFrame {
@@ -265,7 +353,7 @@ fn damage_dealt_modifier_scales_melee_projectile_echo_and_perfect_hit_after_ceil
     });
     assert_eq!(
         hp_before - chip.p2().hp,
-        apply_percent(ECHO_CHIP_DAMAGE, 150)
+        apply_percent(ECHO_DETONATION.block_damage, 150)
     );
 }
 
@@ -273,8 +361,8 @@ fn damage_dealt_modifier_scales_melee_projectile_echo_and_perfect_hit_after_ceil
 fn stacking_two_damage_dealt_effects_adds_percentages_once() {
     let mut sim = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let p1 = sim.fighter_mut(FighterSlot::P1);
-    p1.apply_effect(EffectId::TestDamageDealt); // +50%
-    p1.apply_effect(EffectId::TestDamageDealtExtra); // +20%
+    p1.apply_effect(&TEST_DAMAGE_DEALT); // +50%
+    p1.apply_effect(&TEST_DAMAGE_DEALT_EXTRA); // +20%
     // Additive 170%: 45 * 170 / 100 = 76 (multiplicative would be 81).
     assert_eq!(land_p1_jab(&mut sim), 76);
 }
@@ -285,7 +373,7 @@ fn damage_taken_modifier_scales_melee_projectile_echo_and_wall_slam() {
     let mut melee = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     melee
         .fighter_mut(FighterSlot::P2)
-        .apply_effect(EffectId::TestDamageTaken);
+        .apply_effect(&TEST_DAMAGE_TAKEN);
     assert_eq!(land_p1_jab(&mut melee), 67);
 
     // Projectile (GravityPullOrb base 75 -> +50% = 112).
@@ -300,28 +388,32 @@ fn damage_taken_modifier_scales_melee_projectile_echo_and_wall_slam() {
         let _ = proj.step(DualInputFrame::NEUTRAL);
     }
     proj.fighter_mut(FighterSlot::P2)
-        .apply_effect(EffectId::TestDamageTaken);
+        .apply_effect(&TEST_DAMAGE_TAKEN);
     let hp_before = proj.p2().hp;
     step_n(&mut proj, 60, DualInputFrame::NEUTRAL);
     assert_eq!(hp_before - proj.p2().hp, apply_percent(75, 150));
 
-    // Delayed echo (ECHO_DAMAGE 60 -> +50% = 90).
+    // Delayed echo (60 -> +50% = 90).
     let mut echo = ArenaSimulation::default_duel();
     let p2 = echo.fighter_mut(FighterSlot::P2);
-    p2.apply_effect(EffectId::TestDamageTaken);
-    p2.pending_echo = Some(DelayedEcho {
+    p2.apply_effect(&TEST_DAMAGE_TAKEN);
+    p2.planted.plant(PlantedImpact {
         attacker: FighterSlot::P1,
         ticks_left: 1,
-        damage: ECHO_DAMAGE,
+        impact: &ECHO_DETONATION,
+        damage: ECHO_DETONATION.damage,
     });
     let hp_before = echo.p2().hp;
     let _ = echo.step(DualInputFrame::NEUTRAL);
-    assert_eq!(hp_before - echo.p2().hp, apply_percent(ECHO_DAMAGE, 150));
+    assert_eq!(
+        hp_before - echo.p2().hp,
+        apply_percent(ECHO_DETONATION.damage, 150)
+    );
 
     // Wall slam (WALL_SLAM_BONUS_DAMAGE 35 -> +50% = 52).
     let mut wall = ArenaSimulation::default_duel();
     let p2 = wall.fighter_mut(FighterSlot::P2);
-    p2.apply_effect(EffectId::TestDamageTaken);
+    p2.apply_effect(&TEST_DAMAGE_TAKEN);
     p2.position = Vec3::new(0.0, 0.0, -30.0);
     p2.action = ActionState::Hitstun {
         kind: HitstunKind::HeavyKnockback,
@@ -343,8 +435,7 @@ fn speed_modifier_scales_walk_dash_and_sidestep_but_not_jump_gravity_or_knockbac
     let measure = |buffed: bool, input_fn: &dyn Fn(usize) -> PlayerInputFrame, ticks: usize| {
         let mut sim = ArenaSimulation::default_duel();
         if buffed {
-            sim.fighter_mut(FighterSlot::P1)
-                .apply_effect(EffectId::TestSpeed);
+            sim.fighter_mut(FighterSlot::P1).apply_effect(&TEST_SPEED);
         }
         let mut path_len = 0.0_f32;
         for t in 0..ticks {
@@ -414,8 +505,7 @@ fn speed_modifier_scales_walk_dash_and_sidestep_but_not_jump_gravity_or_knockbac
     let knockback_dist = |buffed: bool| {
         let mut sim = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
         if buffed {
-            sim.fighter_mut(FighterSlot::P2)
-                .apply_effect(EffectId::TestSpeed);
+            sim.fighter_mut(FighterSlot::P2).apply_effect(&TEST_SPEED);
         }
         let start = sim.p2().position;
         let _ = sim.step(p1_only(PlayerInputFrame {
@@ -440,7 +530,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     let mut regen = ArenaSimulation::default_duel();
     regen
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestEnergyGain);
+        .apply_effect(&TEST_ENERGY_GAIN);
     let start_ce = regen.p1().energy;
     step_n(
         &mut regen,
@@ -452,7 +542,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     // EnergyGain (+50%) on melee hit (Rush1 = 35 -> 52) and block (15 -> 22).
     let mut hit = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     hit.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestEnergyGain);
+        .apply_effect(&TEST_ENERGY_GAIN);
     let start_ce = hit.p1().energy;
     assert!(land_p1_jab(&mut hit) > 0);
     assert_eq!(hit.p1().energy, start_ce + apply_percent(35, 150));
@@ -460,7 +550,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     let mut block = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     block
         .fighter_mut(FighterSlot::P2)
-        .apply_effect(EffectId::TestEnergyGain);
+        .apply_effect(&TEST_ENERGY_GAIN);
     let p2_ce = block.p2().energy;
     let guard = PlayerInputFrame {
         guard_down: true,
@@ -494,7 +584,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     let mut cast = ArenaSimulation::default_duel();
     cast.fighter_mut(FighterSlot::P1).energy = 500;
     cast.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestEnergyCost);
+        .apply_effect(&TEST_ENERGY_COST);
     let evs = cast.step(p1_only(PlayerInputFrame {
         technique_down: true,
         light_just_pressed: true,
@@ -511,7 +601,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     vanish.fighter_mut(FighterSlot::P2).energy = 400;
     vanish
         .fighter_mut(FighterSlot::P2)
-        .apply_effect(EffectId::TestEnergyCost);
+        .apply_effect(&TEST_ENERGY_COST);
     vanish.fighter_mut(FighterSlot::P2).action = ActionState::Hitstun {
         kind: HitstunKind::Light,
         ticks_left: 15,
@@ -537,32 +627,32 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
 
 #[test]
 fn effect_expires_on_exact_tick_and_momentum_expiry_resets_perfect_stacks() {
-    let startup = move_spec(MoveId::Rush1).startup_ticks;
+    let startup = move_spec(MoveId::Rush1).startup;
     // Rush1 connects on tick `startup + 1` of the move (first active tick).
-    // Apply TestDamageDealt for `startup + 2` ticks -> active on impact tick.
+    // Apply TEST_DAMAGE_DEALT for `startup + 2` ticks -> active on impact tick.
     let mut still_active = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     still_active
         .fighter_mut(FighterSlot::P1)
-        .apply_effect_for(EffectId::TestDamageDealt, startup + 2);
+        .apply_effect_for(&TEST_DAMAGE_DEALT, startup + 2);
     assert_eq!(land_p1_jab(&mut still_active), 67);
 
     // Apply for `startup + 1` ticks -> expires on the exact impact tick -> normal 45 damage.
     let mut expired_exact = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     expired_exact
         .fighter_mut(FighterSlot::P1)
-        .apply_effect_for(EffectId::TestDamageDealt, startup + 1);
+        .apply_effect_for(&TEST_DAMAGE_DEALT, startup + 1);
     assert_eq!(land_p1_jab(&mut expired_exact), 45);
 
     // Momentum expiry on the exact tick resets perfect_stacks.
     let mut momentum = ArenaSimulation::default_duel();
     let p1 = momentum.fighter_mut(FighterSlot::P1);
-    p1.apply_effect_for(EffectId::Momentum, 5);
+    p1.apply_effect_for(&MOMENTUM, 5);
     p1.perfect_stacks = 2;
     step_n(&mut momentum, 4, DualInputFrame::NEUTRAL);
-    assert_eq!(momentum.p1().effect_ticks_left(EffectId::Momentum), Some(1));
+    assert_eq!(momentum.p1().effect_ticks_left(&MOMENTUM), Some(1));
     assert_eq!(momentum.p1().perfect_stacks, 2);
     let _ = momentum.step(DualInputFrame::NEUTRAL);
-    assert_eq!(momentum.p1().effect_ticks_left(EffectId::Momentum), None);
+    assert_eq!(momentum.p1().effect_ticks_left(&MOMENTUM), None);
     assert_eq!(momentum.p1().perfect_stacks, 0);
 }
 
@@ -582,7 +672,7 @@ fn disable_guard_blocks_starting_and_keeping_guard_while_finishing_blockstun() {
     let mut start = ArenaSimulation::default_duel();
     start
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoGuard);
+        .apply_effect(&TEST_NO_GUARD);
     let _ = start.step(hold_guard);
     assert_eq!(
         start.p1().action,
@@ -597,7 +687,7 @@ fn disable_guard_blocks_starting_and_keeping_guard_while_finishing_blockstun() {
         ActionState::Guarding { blockstun_ticks: 0 }
     );
     keep.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoGuard);
+        .apply_effect(&TEST_NO_GUARD);
     let _ = keep.step(keep_guard);
     assert_eq!(
         keep.p1().action,
@@ -608,7 +698,7 @@ fn disable_guard_blocks_starting_and_keeping_guard_while_finishing_blockstun() {
     let mut stun = ArenaSimulation::default_duel();
     let p1 = stun.fighter_mut(FighterSlot::P1);
     p1.action = ActionState::Guarding { blockstun_ticks: 3 };
-    p1.apply_effect(EffectId::TestNoGuard);
+    p1.apply_effect(&TEST_NO_GUARD);
     let _ = stun.step(keep_guard);
     assert_eq!(
         stun.p1().action,
@@ -631,7 +721,7 @@ fn disable_vanish_blocks_both_just_frame_and_stun_cancel_vanish() {
     // Just-Frame Vanish blocked.
     let mut jf = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     jf.fighter_mut(FighterSlot::P2)
-        .apply_effect(EffectId::TestNoVanish);
+        .apply_effect(&TEST_NO_VANISH);
     let _ = jf.step(p1_only(PlayerInputFrame {
         light_just_pressed: true,
         ..PlayerInputFrame::NEUTRAL
@@ -666,7 +756,7 @@ fn disable_vanish_blocks_both_just_frame_and_stun_cancel_vanish() {
         ticks_left: 15,
         velocity: Vec3::ZERO,
     };
-    p2.apply_effect(EffectId::TestNoVanish);
+    p2.apply_effect(&TEST_NO_VANISH);
     let evs = sc.step(DualInputFrame {
         p1: PlayerInputFrame::NEUTRAL,
         p2: PlayerInputFrame {
@@ -694,7 +784,7 @@ fn disable_techniques_falls_through_to_normal_and_lets_running_cast_finish() {
     let mut neutral = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let p1 = neutral.fighter_mut(FighterSlot::P1);
     p1.energy = 0;
-    p1.apply_effect(EffectId::TestNoTechniques);
+    p1.apply_effect(&TEST_NO_TECHNIQUES);
     let evs = neutral.step(tech_light);
     assert!(matches!(
         neutral.p1().action,
@@ -728,7 +818,7 @@ fn disable_techniques_falls_through_to_normal_and_lets_running_cast_finish() {
     }
     let p1 = cancel.fighter_mut(FighterSlot::P1);
     p1.energy = 0;
-    p1.apply_effect(EffectId::TestNoTechniques);
+    p1.apply_effect(&TEST_NO_TECHNIQUES);
     let evs = cancel.step(tech_light);
     assert!(matches!(
         cancel.p1().action,
@@ -754,7 +844,7 @@ fn disable_techniques_falls_through_to_normal_and_lets_running_cast_finish() {
     ));
     running
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoTechniques);
+        .apply_effect(&TEST_NO_TECHNIQUES);
     while matches!(running.p1().action, ActionState::Casting { .. }) {
         let _ = running.step(DualInputFrame::NEUTRAL);
     }
@@ -772,7 +862,7 @@ fn disable_jump_and_dash_make_those_presses_do_nothing() {
     // Jump disabled.
     let mut jump = ArenaSimulation::default_duel();
     jump.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoJump);
+        .apply_effect(&TEST_NO_JUMP);
     let _ = jump.step(p1_only(PlayerInputFrame {
         jump_just_pressed: true,
         ..PlayerInputFrame::NEUTRAL
@@ -786,7 +876,7 @@ fn disable_jump_and_dash_make_those_presses_do_nothing() {
     // Dash disabled blocks homing dash and sidestep.
     let mut dash = ArenaSimulation::default_duel();
     dash.fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoDash);
+        .apply_effect(&TEST_NO_DASH);
     let _ = dash.step(p1_only(PlayerInputFrame {
         dash_just_pressed: true,
         ..PlayerInputFrame::NEUTRAL
@@ -832,7 +922,7 @@ fn disable_jump_and_dash_make_those_presses_do_nothing() {
     }
     pursuit
         .fighter_mut(FighterSlot::P1)
-        .apply_effect(EffectId::TestNoDash);
+        .apply_effect(&TEST_NO_DASH);
     let _ = pursuit.step(p1_only(PlayerInputFrame {
         dash_just_pressed: true,
         ..PlayerInputFrame::NEUTRAL

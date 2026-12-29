@@ -11,7 +11,7 @@ const HISTORY_LEN: usize = 32;
 
 /// What the AI knows about its opponent on one tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Observation {
+pub(crate) struct Observation {
     pub opponent_position: Vec3,
     pub opponent_attacking: bool,
     pub opponent_recovering: bool,
@@ -29,7 +29,7 @@ impl Observation {
             ActionState::Attacking { move_id, tick, .. } => {
                 let spec = move_spec(move_id);
                 let recovering = spec.is_recovery(tick);
-                (spec.melee().is_some() && !recovering, recovering)
+                (spec.has_strike() && !recovering, recovering)
             }
             _ => (false, false),
         };
@@ -46,7 +46,7 @@ impl Observation {
                 ActionState::Casting { .. } => true,
                 ActionState::Attacking { move_id, tick, .. } => {
                     let spec = move_spec(move_id);
-                    spec.spawns_projectile().is_some() && !spec.is_recovery(tick)
+                    spec.has_shot() && !spec.is_recovery(tick)
                 }
                 _ => false,
             },
@@ -60,7 +60,7 @@ impl Observation {
     }
 
     /// Knows where the opponent stands but not what they are doing.
-    pub(super) const fn unaware(opponent_position: Vec3) -> Self {
+    pub(crate) const fn unaware(opponent_position: Vec3) -> Self {
         Self {
             opponent_position,
             opponent_attacking: false,

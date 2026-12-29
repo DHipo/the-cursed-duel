@@ -5,11 +5,14 @@ mod arena;
 mod camera;
 mod casting;
 mod combat;
+#[cfg(test)]
+mod composition_tests;
 mod config;
 mod economy;
 mod effects;
 mod fighters;
 mod frame_meter;
+mod impact;
 mod input;
 mod input_buffer;
 mod locomotion;
@@ -17,6 +20,7 @@ mod match_flow;
 mod matchup;
 mod moves;
 mod projectiles;
+mod rituals;
 mod selection;
 
 use glam::Vec3;
@@ -31,20 +35,23 @@ pub use combat::{
 };
 pub use config::{ArenaConfig, CameraConfig, ConfigError, FighterPhysicsConfig, SimConfig};
 pub use economy::{
-    BLOCK_ENERGY_GAIN, ENERGY_REGEN_INTERVAL_TICKS, PERFECT_HIT_BASE_WINDOW, PERFECT_HIT_DAMAGE,
-    PERFECT_HIT_ENERGY_REFUND, PERFECT_HIT_HITSTOP_TICKS, PERFECT_HIT_MAX_WINDOW,
-    PERFECT_HIT_WINDOW_STEP, VANISH_ENERGY_COST, WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD,
-    perfect_hit_window, timed_perfect_damage,
+    BLOCK_ENERGY_GAIN, ENERGY_REGEN_INTERVAL_TICKS, PERFECT_HIT_BASE_WINDOW,
+    PERFECT_HIT_CONSEQUENCES, PERFECT_HIT_DAMAGE, PERFECT_HIT_ENERGY_REFUND,
+    PERFECT_HIT_HITSTOP_TICKS, PERFECT_HIT_MAX_WINDOW, PERFECT_HIT_WINDOW_STEP, VANISH_ENERGY_COST,
+    WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD, perfect_hit_window, timed_perfect_damage,
 };
 pub use effects::{
-    ActiveEffect, ActiveEffects, Capability, EffectId, EffectSpec, MAX_ACTIVE_EFFECTS, Modifier,
-    ModifierTotals, apply_percent, effect_spec,
+    ActiveEffect, ActiveEffects, Capability, EffectSpec, MAX_ACTIVE_EFFECTS, MOMENTUM, Modifier,
+    ModifierTotals, apply_percent, same_effect,
 };
 pub use fighters::{
-    AiProfile, ComboOverride, DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS, FighterArchetype,
-    FighterSpec, FighterStats, PowerTier, fighter_spec,
+    AiProfile, COMMON_NORMALS, ComboOverride, DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS,
+    FighterArchetype, FighterSpec, FighterStats, Movement, NormalMoves, PowerTier, fighter_spec,
 };
 pub use frame_meter::{FRAME_METER_LEN, FrameMeter, FrameStateKind, FrameTrack};
+pub use impact::{
+    Consequence, Impact, MAX_PLANTED_IMPACTS, PlantedImpact, PlantedImpacts, Reaction, Target,
+};
 pub use input::{DualInputFrame, FighterSlot, LockOnMoveInput, PlayerInputFrame};
 pub use input_buffer::{
     BufferedEntry, ButtonMask, COMBO_BUFFER_WINDOW, INPUT_BUFFER_CAPACITY, InputBuffer,
@@ -60,17 +67,16 @@ pub use match_flow::{
 };
 pub use matchup::{Matchup, MatchupOutlook, matchup};
 pub use moves::{
-    CancelCondition, CancelRoute, CancelTarget, CancelTrigger, CancelWindow, GuardBreak,
-    HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, HitReaction, MeleeStrike, MoveId, MoveMotion,
-    MovePayload, MoveSpec, StarterRoute, TechniqueRoute, VANISH_COOLDOWN_TICKS,
-    VANISH_DURATION_TICKS, move_spec, validate_cancel_routes, validate_starter_routes,
+    Action, Area, CancelCondition, CancelRoute, CancelTarget, CancelTrigger, CancelWindow,
+    HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, MoveId, MoveMotion, MoveSpec, StarterRoute,
+    TechniqueRoute, TimedAction, VANISH_COOLDOWN_TICKS, VANISH_DURATION_TICKS, at, move_spec, on,
+    on_dir, validate_cancel_routes, validate_move_spec, validate_starter_routes,
     validate_technique_routes,
 };
 pub use projectiles::{
-    DelayedEcho, ECHO_BLOCKSTUN_TICKS, ECHO_CHIP_DAMAGE, ECHO_DAMAGE, ECHO_DETONATION_DELAY_TICKS,
-    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileKind, ProjectilePool, ProjectileReaction,
-    ProjectileSpec, projectile_spec,
+    MAX_ACTIVE_PROJECTILES, Projectile, ProjectilePool, ProjectileShape, ProjectileSpec,
 };
+pub use rituals::{BLOOD_PACT, BLOOD_PACT_EFFECT, Price, RitualSpec, validate_ritual};
 
 pub use selection::{FighterSelect, SelectControl, SelectInput};
 

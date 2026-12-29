@@ -1,6 +1,7 @@
 use combat_core::{
-    ActionState, ArenaSimulation, FighterState, LocomotionState, MAX_ACTIVE_PROJECTILES,
-    Projectile, ProjectileKind, SimConfig, move_spec,
+    ActionState, ArenaSimulation, Consequence, FighterState, LocomotionState,
+    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileShape, ProjectileSpec, Reaction, SimConfig,
+    move_spec,
 };
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::environment::BgMode;
@@ -66,8 +67,8 @@ struct FighterVisual {
 
 struct ProjectileVisual {
     mover: Mover,
-    /// Kind and radius the mesh was last built for.
-    shown_shape: Option<(ProjectileKind, f32)>,
+    /// Shape, color, and radius the mesh was last built for.
+    shown_shape: Option<(ProjectileShape, Color, f32)>,
     node: Gd<MeshInstance3D>,
     sphere: Gd<SphereMesh>,
     slab: Gd<BoxMesh>,
@@ -277,34 +278,45 @@ fn build_fighter_visual(
     }
 }
 
-/// Placeholder shapes: spheres for the Tactician, a flat slab for the Brawler.
+/// Placeholder color derived from what the projectile does: pulls green, plants violet, else amber.
+fn projectile_color(spec: &ProjectileSpec) -> Color {
+    let pulls = matches!(spec.on_hit.reaction, Reaction::Stun { push, .. } if push < 0.0);
+    let plants = spec
+        .on_hit
+        .then
+        .iter()
+        .any(|c| matches!(c, Consequence::Plant { .. }));
+    if pulls {
+        Color::from_rgba(0.25, 0.85, 0.40, 0.90)
+    } else if plants {
+        Color::from_rgba(0.60, 0.35, 0.95, 0.90)
+    } else {
+        Color::from_rgba(1.00, 0.72, 0.15, 0.90)
+    }
+}
+
+/// Placeholder mesh comes from `ProjectileShape`; color comes from projectile behavior.
 fn sync_projectile(visual: &mut ProjectileVisual, projectile: Option<Projectile>) {
     let Some(projectile) = projectile else {
         visual.mover.hide();
         return;
     };
-    let Projectile { kind, radius, .. } = projectile;
-    if visual.shown_shape != Some((kind, radius)) {
-        visual.shown_shape = Some((kind, radius));
-        let (color, mesh) = match kind {
-            ProjectileKind::GravityPull | ProjectileKind::Repulsor => {
+    let Projectile { spec, radius, .. } = projectile;
+    let color = projectile_color(spec);
+    let shape = spec.shape;
+    if visual.shown_shape != Some((shape, color, radius)) {
+        visual.shown_shape = Some((shape, color, radius));
+        let mesh = match shape {
+            ProjectileShape::Orb => {
                 visual.sphere.set_radius(radius);
                 visual.sphere.set_height(radius * 2.0);
-                let color = if kind == ProjectileKind::GravityPull {
-                    Color::from_rgba(0.25, 0.85, 0.40, 0.90)
-                } else {
-                    Color::from_rgba(1.00, 0.72, 0.15, 0.90)
-                };
-                (color, visual.sphere.clone().upcast::<Mesh>())
+                visual.sphere.clone().upcast::<Mesh>()
             }
-            ProjectileKind::EchoSlab => {
+            ProjectileShape::Slab => {
                 visual
                     .slab
                     .set_size(Vector3::new(radius * 2.0, radius * 0.6, radius * 1.2));
-                (
-                    Color::from_rgba(0.60, 0.35, 0.95, 0.90),
-                    visual.slab.clone().upcast::<Mesh>(),
-                )
+                visual.slab.clone().upcast::<Mesh>()
             }
         };
         visual.node.set_mesh(&mesh);
@@ -333,7 +345,7 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
     } else {
         match state.action {
             ActionState::Locomotion(LocomotionState::GroundedFree) => {
-                if state.pending_echo.is_some() {
+                if state.has_planted_impact() {
                     Color::from_rgb(1.00, 0.62, 0.18)
                 } else {
                     visual.base_color
@@ -383,7 +395,7 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             ActionState::Guarding { .. } => Color::from_rgb(0.65, 0.30, 0.92),
             ActionState::Vanish { .. } => Color::from_rgb(0.75, 0.98, 1.00),
             ActionState::Hitstun { .. } => {
-                if state.pending_echo.is_some() {
+                if state.has_planted_impact() {
                     Color::from_rgb(1.00, 0.48, 0.14)
                 } else {
                     Color::from_rgb(0.95, 0.22, 0.72)
@@ -414,6 +426,59 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projectile_color_comes_from_behavior_not_names() {
+        use combat_core::{HitstunKind, Impact};
+
+        static PULL_IMPACT: Impact = Impact {
+            reaction: Reaction::Stun {
+                kind: HitstunKind::Pulled,
+                ticks: 20,
+                push: -10.0,
+                lift: 1.0,
+            },
+            ..Impact::DEFAULT
+        };
+        static DETONATION: Impact = Impact::DEFAULT;
+        static PLANT_IMPACT: Impact = Impact {
+            then: &[Consequence::Plant {
+                after: 10,
+                impact: &DETONATION,
+            }],
+            ..Impact::DEFAULT
+        };
+        static PLAIN_IMPACT: Impact = Impact {
+            reaction: Reaction::Stun {
+                kind: HitstunKind::HeavyKnockback,
+                ticks: 20,
+                push: 12.0,
+                lift: 2.0,
+            },
+            ..Impact::DEFAULT
+        };
+
+        let make = |on_hit: &'static Impact| ProjectileSpec {
+            shape: ProjectileShape::Orb,
+            speed: 15.0,
+            homing_deg_per_tick: 0.0,
+            radius: 0.5,
+            lifetime_ticks: 30,
+            on_hit,
+        };
+        assert_eq!(
+            projectile_color(&make(&PULL_IMPACT)),
+            Color::from_rgba(0.25, 0.85, 0.40, 0.90)
+        );
+        assert_eq!(
+            projectile_color(&make(&PLANT_IMPACT)),
+            Color::from_rgba(0.60, 0.35, 0.95, 0.90)
+        );
+        assert_eq!(
+            projectile_color(&make(&PLAIN_IMPACT)),
+            Color::from_rgba(1.00, 0.72, 0.15, 0.90)
+        );
+    }
 
     #[test]
     fn only_jumps_no_fighter_could_run_count_as_teleports() {

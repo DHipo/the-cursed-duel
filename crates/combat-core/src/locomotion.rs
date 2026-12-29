@@ -4,12 +4,14 @@ use crate::DT_SECONDS;
 use crate::casting::BoostKeys;
 use crate::combat::{ActionState, ActiveHitbox};
 use crate::config::FighterPhysicsConfig;
-use crate::effects::{ActiveEffects, Capability, EffectId, ModifierTotals, effect_spec};
+use crate::effects::{
+    ActiveEffects, Capability, EffectSpec, MOMENTUM, ModifierTotals, same_effect,
+};
 use crate::fighters::{FighterArchetype, FighterStats, fighter_spec};
+use crate::impact::PlantedImpacts;
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
 use crate::input_buffer::InputBuffer;
 use crate::moves::move_spec;
-use crate::projectiles::DelayedEcho;
 
 /// Horizontal distance below which the previous lock-on vector is preserved to prevent flips.
 pub const LOCK_ON_DEADZONE: f32 = 0.05;
@@ -51,7 +53,7 @@ pub struct FighterState {
     pub effects: ActiveEffects,
     /// Perfect Hits landed during the current Momentum; each one widens the next window.
     pub perfect_stacks: u8,
-    pub pending_echo: Option<DelayedEcho>,
+    pub planted: PlantedImpacts,
     pub hitstop_ticks: u16,
     pub vanish_cooldown_ticks: u16,
     pub input_buffer: InputBuffer,
@@ -78,7 +80,7 @@ impl FighterState {
             energy: stats.starting_energy,
             effects: ActiveEffects::new(),
             perfect_stacks: 0,
-            pending_echo: None,
+            planted: PlantedImpacts::new(),
             hitstop_ticks: 0,
             vanish_cooldown_ticks: 0,
             input_buffer: InputBuffer::new(),
@@ -107,19 +109,27 @@ impl FighterState {
         &self.effects
     }
 
+    /// Returns `true` while at least one delayed impact is waiting to detonate on this fighter.
     #[must_use]
-    pub fn effect_ticks_left(&self, id: EffectId) -> Option<u16> {
-        self.effects.ticks_left(id)
+    pub const fn has_planted_impact(&self) -> bool {
+        !self.planted.is_empty()
     }
 
-    /// Applies `id` for its default duration from [`effect_spec`].
-    pub fn apply_effect(&mut self, id: EffectId) {
-        self.apply_effect_for(id, effect_spec(id).duration_ticks);
+    #[must_use]
+    pub fn effect_ticks_left(&self, spec: &'static EffectSpec) -> Option<u16> {
+        self.effects.ticks_left(spec)
     }
 
-    /// Applies `id` for `duration_ticks`, refreshing to the longer time if already active.
-    pub fn apply_effect_for(&mut self, id: EffectId, duration_ticks: u16) {
-        if self.effects.apply(id, duration_ticks) == Some(EffectId::Momentum) {
+    /// Applies `spec` for its default duration.
+    pub fn apply_effect(&mut self, spec: &'static EffectSpec) {
+        self.apply_effect_for(spec, spec.duration_ticks);
+    }
+
+    /// Applies `spec` for `duration_ticks`, refreshing to the longer time if already active.
+    pub fn apply_effect_for(&mut self, spec: &'static EffectSpec, duration_ticks: u16) {
+        if let Some(evicted) = self.effects.apply(spec, duration_ticks)
+            && same_effect(evicted, &MOMENTUM)
+        {
             self.perfect_stacks = 0;
         }
     }
@@ -127,7 +137,7 @@ impl FighterState {
     pub(crate) fn tick_effects(&mut self) {
         let mut momentum_ended = false;
         self.effects.tick(|expired| {
-            if expired == EffectId::Momentum {
+            if same_effect(expired, &MOMENTUM) {
                 momentum_ended = true;
             }
         });
@@ -179,6 +189,15 @@ impl FighterState {
 
     #[inline]
     #[must_use]
+    pub fn outgoing_damage_percent(&self) -> i32 {
+        if self.effects.is_empty() {
+            return i32::from(self.stats().damage_percent);
+        }
+        ModifierTotals::from_active(&self.effects).outgoing_damage_percent(self.stats())
+    }
+
+    #[inline]
+    #[must_use]
     pub fn outgoing_damage(&self, base_damage: u16) -> u16 {
         ModifierTotals::from_active(&self.effects).outgoing_damage(self.stats(), base_damage)
     }
@@ -211,19 +230,16 @@ impl FighterState {
             return None;
         };
         let spec = move_spec(move_id);
-        if !spec.is_active(tick) {
-            return None;
-        }
-        let strike = spec.melee()?;
+        let (_, area, _) = spec.live_strike(tick)?;
         let fwd = self.facing.normalize_or(DEFAULT_FALLBACK_FORWARD);
         let center = Vec3::new(
-            self.position.x + fwd.x * strike.hitbox_forward,
-            self.position.y + strike.hitbox_height,
-            self.position.z + fwd.y * strike.hitbox_forward,
+            self.position.x + fwd.x * area.forward,
+            self.position.y + area.height,
+            self.position.z + fwd.y * area.forward,
         );
         Some(ActiveHitbox {
             center,
-            radius: strike.hitbox_radius * power.radius_scale(),
+            radius: area.radius * power.radius_scale(),
         })
     }
 
@@ -244,7 +260,7 @@ impl FighterState {
             .iter()
             .any(|route| route.is_open(tick, contact))
             || (self.can(Capability::Techniques)
-                && !spec.ground_techniques.is_empty()
+                && !spec.techniques.is_empty()
                 && move_spec(move_id)
                     .technique_window
                     .is_some_and(|w| w.is_open(tick, contact)))
@@ -422,7 +438,7 @@ fn advance_non_free_state(
             };
             let vel_xz = dir_vec
                 * (cfg.sidestep_speed
-                    * fighter_spec(fighter.archetype).sidestep_speed_scale
+                    * fighter_spec(fighter.archetype).movement.sidestep_scale()
                     * speed_scale);
             fighter.position.x += vel_xz.x * DT_SECONDS;
             fighter.position.z += vel_xz.y * DT_SECONDS;
@@ -454,7 +470,7 @@ fn advance_non_free_state(
             }
 
             let dash_speed = cfg.homing_dash_speed
-                * fighter_spec(fighter.archetype).homing_dash_speed_scale
+                * fighter_spec(fighter.archetype).movement.dash_scale()
                 * speed_scale;
             let raw_step = dash_speed * DT_SECONDS;
             let max_step = (dist_xz - cfg.homing_dash_stop_distance).max(0.0);

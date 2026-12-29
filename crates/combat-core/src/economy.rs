@@ -1,3 +1,6 @@
+use crate::effects::MOMENTUM;
+use crate::impact::{Consequence, Target};
+
 /// Ticks between passive energy regeneration pulses.
 pub const ENERGY_REGEN_INTERVAL_TICKS: u32 = 16;
 
@@ -24,6 +27,12 @@ pub const PERFECT_HIT_HITSTOP_TICKS: u16 = 18;
 
 /// Energy refunded to the attacker upon landing a Perfect Hit.
 pub const PERFECT_HIT_ENERGY_REFUND: u16 = 150;
+
+/// Consequences granted to the attacker upon landing a Perfect Hit.
+pub const PERFECT_HIT_CONSEQUENCES: &[Consequence] = &[
+    Consequence::Apply(Target::Caster, &MOMENTUM),
+    Consequence::Energy(Target::Caster, PERFECT_HIT_ENERGY_REFUND as i16),
+];
 
 /// Minimum outward knockback speed (m/s) required to trigger an arena Wall Slam.
 pub const WALL_SLAM_SPEED_THRESHOLD: f32 = 8.0;

@@ -19,8 +19,8 @@ use crate::locomotion::{
     FighterState, LocomotionState, advance_locomotion_state, resolve_lock_on_xz,
 };
 use crate::moves::{
-    CancelRoute, CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS,
-    MoveId, StarterRoute, TechniqueRoute, move_spec,
+    Action, CancelRoute, CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS,
+    HEAVY_MAX_HOLD_TICKS, MoveId, StarterRoute, TechniqueRoute, move_spec,
 };
 use crate::projectiles::ProjectilePool;
 
@@ -44,14 +44,15 @@ pub(super) fn advance_fighter_tick(
             if let Some(action) = try_eval_ground_starters(
                 slot,
                 fighter,
-                spec.ground_techniques,
-                spec.ground_starters,
+                spec.techniques,
+                spec.normals.ground_starters,
                 input,
                 current_tick,
                 events,
             ) {
                 fighter.action = action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
             } else if input.guard_down && fighter.can(Capability::Guard) {
                 fighter.velocity = Vec3::ZERO;
                 fighter.facing = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
@@ -85,6 +86,7 @@ pub(super) fn advance_fighter_tick(
             if next.power == CastPower::Full || tick > CAST_TICKS {
                 fighter.action = ActionState::technique(move_id, next.power);
                 step_combat_motion_if_attacking(fighter, opponent_pos);
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
             } else {
                 walk_while_casting(fighter, opponent_pos, input, cfg);
                 fighter.action = ActionState::Casting {
@@ -101,13 +103,14 @@ pub(super) fn advance_fighter_tick(
             if let Some(action) = try_eval_starters(
                 slot,
                 fighter,
-                fighter_spec(fighter.archetype).air_starters,
+                fighter_spec(fighter.archetype).normals.air_starters,
                 input,
                 current_tick,
                 events,
             ) {
                 fighter.action = action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
             } else {
                 advance_locomotion_state(
                     fighter,
@@ -139,6 +142,7 @@ pub(super) fn advance_fighter_tick(
                     perfect_timing: PerfectTiming::Waiting,
                     power: CastPower::Base,
                     contact: AttackContact::Whiffed,
+                    strikes_spent: 0,
                 };
                 events.push(CombatEvent::MoveStarted {
                     attacker: slot,
@@ -146,6 +150,7 @@ pub(super) fn advance_fighter_tick(
                     charged,
                 });
                 step_combat_motion_if_attacking(fighter, opponent_pos);
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
             } else {
                 fighter.velocity = Vec3::ZERO;
                 fighter.action = ActionState::ChargingHeavy {
@@ -162,6 +167,7 @@ pub(super) fn advance_fighter_tick(
             perfect_timing,
             power,
             contact,
+            strikes_spent,
         } => {
             let fighter_data = fighter_spec(fighter.archetype);
             if let Some(next_action) = try_eval_cancel_routes(
@@ -170,7 +176,7 @@ pub(super) fn advance_fighter_tick(
                 move_id,
                 tick,
                 contact,
-                fighter_data.ground_techniques,
+                fighter_data.techniques,
                 fighter_data.cancel_routes(move_id),
                 input,
                 current_tick,
@@ -178,6 +184,7 @@ pub(super) fn advance_fighter_tick(
             ) {
                 fighter.action = next_action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
                 return;
             }
 
@@ -219,13 +226,10 @@ pub(super) fn advance_fighter_tick(
                     perfect_timing: next_perfect_timing,
                     power,
                     contact,
+                    strikes_spent,
                 };
                 step_combat_motion_if_attacking(fighter, opponent_pos);
-                if next_tick == spec.startup_ticks.saturating_add(1)
-                    && let Some(kind) = spec.spawns_projectile()
-                {
-                    spawn_projectile(slot, fighter, opponent_pos, kind, power, projectiles);
-                }
+                fire_shots_for_current_tick(slot, fighter, opponent_pos, projectiles);
             }
         }
         ActionState::Guarding { blockstun_ticks } => {
@@ -516,5 +520,37 @@ const fn exit_to_locomotion(pos_y: f32) -> ActionState {
         })
     } else {
         ActionState::Locomotion(LocomotionState::GroundedFree)
+    }
+}
+
+fn fire_shots_for_current_tick(
+    slot: FighterSlot,
+    fighter: &FighterState,
+    opponent_pos: Vec3,
+    projectiles: &mut ProjectilePool,
+) {
+    let ActionState::Attacking {
+        move_id,
+        tick,
+        power,
+        ..
+    } = fighter.action
+    else {
+        return;
+    };
+    for timed in move_spec(move_id).actions {
+        if timed.tick == tick
+            && let Action::Shoot(proj_spec) = timed.action
+        {
+            spawn_projectile(
+                slot,
+                move_id,
+                fighter,
+                opponent_pos,
+                proj_spec,
+                power,
+                projectiles,
+            );
+        }
     }
 }

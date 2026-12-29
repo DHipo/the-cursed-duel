@@ -1,8 +1,17 @@
 mod execution;
+#[cfg(not(test))]
 mod options;
+#[cfg(test)]
+pub(crate) mod options;
+#[cfg(not(test))]
 mod perception;
+#[cfg(test)]
+pub(crate) mod perception;
 mod rng;
+#[cfg(not(test))]
 mod scoring;
+#[cfg(test)]
+pub(crate) mod scoring;
 
 use crate::arena::ArenaSimulation;
 use crate::combat::{ActionState, AttackContact};
@@ -151,8 +160,7 @@ impl AiBrain {
             ActionState::Casting {
                 move_id, progress, ..
             } => {
-                let walk_forward =
-                    scoring::cast_walk_forward(move_spec(move_id).spawns_projectile().is_some());
+                let walk_forward = scoring::cast_walk_forward(!move_spec(move_id).has_strike());
                 self.execution.play_cast(
                     walk_forward,
                     own.expected_boost(),
@@ -197,7 +205,7 @@ impl AiBrain {
         let situation = FreeSituation {
             seen,
             distance,
-            profile: spec.ai_profile,
+            profile: spec.ai,
             is_guarding: matches!(own.action, ActionState::Guarding { .. }),
             dash_ready: !self.execution.last_dashed(),
         };
@@ -226,7 +234,7 @@ impl AiBrain {
             &mut self.plan,
             is_guarding,
             can_vanish,
-            spec.ai_profile,
+            spec.ai,
             self.level,
             &mut self.rng,
         );
@@ -252,10 +260,13 @@ impl AiBrain {
         if self.active_move != Some(move_id) || self.plan.move_plan.is_none() {
             let spec = move_spec(move_id);
             let wants_perfect =
-                scoring::wants_perfect_hit(spec.can_perfect_hit(), self.level, &mut self.rng);
+                scoring::wants_perfect_hit(spec.can_perfect_hit, self.level, &mut self.rng);
             // The press is read one tick later, exactly on the first active tick.
             let perfect_tick = wants_perfect.then(|| {
-                execution::with_timing_error(spec.startup_ticks, self.level, &mut self.rng)
+                let target = spec
+                    .first_strike_tick()
+                    .map_or(spec.startup, |t| t.saturating_sub(1));
+                execution::with_timing_error(target, self.level, &mut self.rng)
             });
             self.plan.move_plan = Some(scoring::plan_follow_up(
                 perfect_tick,
@@ -299,13 +310,9 @@ impl AiBrain {
                 in_combo: true,
                 blocked_in_a_row: self.plan.blocked_in_a_row(),
             };
-            if let Some(order) = scoring::choose_follow_up(
-                &options,
-                situation,
-                spec.ai_profile,
-                self.level,
-                &mut self.rng,
-            ) {
+            if let Some(order) =
+                scoring::choose_follow_up(&options, situation, spec.ai, self.level, &mut self.rng)
+            {
                 if let Some(plan) = &mut self.plan.move_plan {
                     plan.follow_up_pending = false;
                 }

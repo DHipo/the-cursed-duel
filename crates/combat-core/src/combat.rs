@@ -76,6 +76,7 @@ pub enum ActionState {
         perfect_timing: PerfectTiming,
         power: CastPower,
         contact: AttackContact,
+        strikes_spent: u8,
     },
     Guarding {
         blockstun_ticks: u16,
@@ -113,6 +114,7 @@ impl ActionState {
             perfect_timing: PerfectTiming::Waiting,
             power,
             contact: AttackContact::Whiffed,
+            strikes_spent: 0,
         }
     }
 

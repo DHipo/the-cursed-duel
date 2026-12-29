@@ -529,7 +529,7 @@ const fn frame_cell_variation(state: FrameStateKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use combat_core::{EffectId, MoveId};
+    use combat_core::{MOMENTUM, MoveId};
 
     use super::*;
 
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!(initial.advantage_tone, AdvantageTone::None);
 
         let mut fighter = *sim.p1();
-        fighter.apply_effect(EffectId::Momentum);
+        fighter.apply_effect(&MOMENTUM);
         assert_eq!(text::lab_effects(&fighter), "IMPULSO 10.0 s");
 
         let _ = sim.step(combat_core::DualInputFrame::NEUTRAL);

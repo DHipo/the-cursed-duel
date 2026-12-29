@@ -1,7 +1,7 @@
 //! Pure fight-screen view model and simulated-tick tracker (zero Godot dependencies).
 
 use combat_core::{
-    ActionState, BOOST_WINDOWS, CastPower, CombatEvent, CombatEvents, EffectId, FighterArchetype,
+    ActionState, BOOST_WINDOWS, CastPower, CombatEvent, CombatEvents, FighterArchetype,
     FighterSlot, FighterState, MAX_ACTIVE_EFFECTS, MatchPhase, MatchSimulation, ROUND_TICKS,
     RoundEnd, RoundOutcome, SIMULATION_HZ,
 };
@@ -20,7 +20,7 @@ pub const NOTICE_TICKS: u16 = SIMULATION_HZ * 2;
 /// One active timed effect formatted to tenths of a second.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EffectModel {
-    pub id: EffectId,
+    pub label: &'static str,
     pub tenths_left: u16,
 }
 
@@ -453,7 +453,7 @@ fn build_fighter_model(
     for active in fighter.effects().iter() {
         if effect_count < MAX_ACTIVE_EFFECTS {
             effects[effect_count] = Some(EffectModel {
-                id: active.id,
+                label: active.spec.label,
                 tenths_left: ticks_to_tenths(active.ticks_left),
             });
             effect_count += 1;
@@ -1300,7 +1300,7 @@ mod tests {
         let model = tracker.model(&game, false, P2ControlMode::DummyStand);
         let effects: Vec<_> = model.p1.effects().collect();
         assert_eq!(effects.len(), 1);
-        assert_eq!(effects[0].id, EffectId::Momentum);
+        assert_eq!(effects[0].label, combat_core::MOMENTUM.label);
         assert_eq!(effects[0].tenths_left, 100);
         assert_eq!(model.p1.callout, Some(CalloutKind::PerfectHit));
     }

@@ -40,6 +40,12 @@ impl BoostKeys {
         self.0 == 0
     }
 
+    /// Returns `true` when exactly one boost key is set.
+    #[must_use]
+    pub const fn is_single(self) -> bool {
+        self.0.count_ones() == 1
+    }
+
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)

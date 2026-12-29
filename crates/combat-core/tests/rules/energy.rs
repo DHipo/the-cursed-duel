@@ -5,7 +5,7 @@ use crate::common::*;
 #[test]
 fn momentum_discounts_technique_cost_and_boosts_energy_gain() {
     let base = ModifierTotals::new();
-    let momentum = ModifierTotals::from_modifiers(effect_spec(EffectId::Momentum).modifiers);
+    let momentum = ModifierTotals::from_modifiers(MOMENTUM.modifiers);
     assert_eq!(base.energy_cost(200), 200);
     assert_eq!(momentum.energy_cost(200), 160);
     assert_eq!(base.energy_gain(40), 40);

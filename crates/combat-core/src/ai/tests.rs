@@ -1,7 +1,7 @@
 use super::*;
 use crate::casting::{CastPower, CastProgress};
 use crate::combat::{CombatEvent, CombatEvents};
-use crate::effects::{EffectId, Modifier, effect_spec};
+use crate::effects::{MOMENTUM, Modifier};
 use crate::fighters::FighterArchetype;
 use crate::input::DualInputFrame;
 use crate::input_buffer::ButtonMask;
@@ -366,11 +366,11 @@ fn ground_options_include_every_starter_and_technique_once() {
         assert_eq!(list.dropped(), 0, "{fighter:?}");
         assert_eq!(
             list.len(),
-            spec.ground_starters.len() + spec.ground_techniques.len(),
+            spec.normals.ground_starters.len() + spec.techniques.len(),
             "{fighter:?}"
         );
 
-        for starter in spec.ground_starters {
+        for starter in spec.normals.ground_starters {
             let move_id = target_move_id(starter.target);
             let chargeable = matches!(starter.target, CancelTarget::ChargeableMove(_));
             let matches: Vec<_> = list
@@ -389,18 +389,23 @@ fn ground_options_include_every_starter_and_technique_once() {
             let mspec = move_spec(move_id);
             assert_eq!(opt.energy_cost, 0);
             assert!(opt.affordable);
-            assert_eq!(opt.startup_ticks, mspec.startup_ticks);
-            assert_eq!(opt.is_projectile, mspec.spawns_projectile().is_some());
+            assert_eq!(opt.startup_ticks, mspec.startup);
+            assert_eq!(opt.has_shot(), mspec.has_shot());
             assert_eq!(opt.chargeable, chargeable);
-            let expected_guard_break = mspec.melee().is_some_and(|strike| {
-                matches!(strike.guard_break, crate::moves::GuardBreak::Always)
-                    || (chargeable
-                        && matches!(strike.guard_break, crate::moves::GuardBreak::WhenCharged))
+            let expected_guard_break = mspec.actions.iter().any(|timed| match timed.action {
+                crate::moves::Action::Strike(_, impact) => {
+                    impact.breaks_guard
+                        || (chargeable
+                            && impact
+                                .when_charged
+                                .is_some_and(|charged| charged.breaks_guard))
+                }
+                _ => false,
             });
             assert_eq!(opt.breaks_guard, expected_guard_break);
         }
 
-        for &tech in spec.ground_techniques {
+        for &tech in spec.techniques {
             let matches: Vec<_> = list
                 .iter()
                 .filter(|opt| {
@@ -413,8 +418,8 @@ fn ground_options_include_every_starter_and_technique_once() {
             let mspec = move_spec(tech.move_id);
             assert_eq!(opt.energy_cost, mspec.energy_cost);
             assert!(opt.affordable);
-            assert_eq!(opt.startup_ticks, mspec.startup_ticks);
-            assert_eq!(opt.is_projectile, mspec.spawns_projectile().is_some());
+            assert_eq!(opt.startup_ticks, mspec.startup);
+            assert_eq!(opt.has_shot(), mspec.has_shot());
             assert!(!opt.chargeable);
         }
     }
@@ -433,9 +438,9 @@ fn air_options_include_every_air_starter_once() {
             options::OptionContext::Airborne,
         );
         assert_eq!(list.dropped(), 0, "{fighter:?}");
-        assert_eq!(list.len(), spec.air_starters.len(), "{fighter:?}");
+        assert_eq!(list.len(), spec.normals.air_starters.len(), "{fighter:?}");
 
-        for starter in spec.air_starters {
+        for starter in spec.normals.air_starters {
             let move_id = target_move_id(starter.target);
             let count = list
                 .iter()
@@ -508,7 +513,7 @@ fn attacking_options_report_only_open_cancel_routes_and_techniques_once() {
                     let tech_open = mspec
                         .technique_window
                         .is_some_and(|w| w.is_open(tick, contact));
-                    for &tech in spec.ground_techniques {
+                    for &tech in spec.techniques {
                         let count = list
                             .iter()
                             .filter(|opt| {
@@ -555,7 +560,7 @@ fn unaffordable_techniques_are_marked_unaffordable() {
         );
         assert_eq!(
             broke.len(),
-            spec.ground_starters.len() + spec.ground_techniques.len()
+            spec.normals.ground_starters.len() + spec.techniques.len()
         );
         for opt in broke.normals() {
             assert!(
@@ -572,10 +577,9 @@ fn unaffordable_techniques_are_marked_unaffordable() {
             );
         }
 
-        for &tech in spec.ground_techniques {
+        for &tech in spec.techniques {
             let base = move_spec(tech.move_id).energy_cost;
-            let momentum =
-                ModifierTotals::from_modifiers(effect_spec(EffectId::Momentum).modifiers);
+            let momentum = ModifierTotals::from_modifiers(MOMENTUM.modifiers);
             let discounted = momentum.energy_cost(base);
 
             let just_short = options::list_options(
@@ -622,10 +626,7 @@ fn unaffordable_techniques_are_marked_unaffordable() {
                 contact: AttackContact::HitConfirmed,
             },
         );
-        assert_eq!(
-            cancel_broke.techniques().count(),
-            spec.ground_techniques.len()
-        );
+        assert_eq!(cancel_broke.techniques().count(), spec.techniques.len());
         assert!(cancel_broke.techniques().all(|opt| !opt.affordable));
     }
 }
@@ -684,40 +685,41 @@ fn stepping_move_reach_is_larger_than_hitbox_alone() {
             );
             for opt in list.iter() {
                 let mspec = move_spec(opt.move_id);
-                let Some(strike) = mspec.melee() else {
+                let Some(area) = mspec.actions.iter().find_map(|a| match a.action {
+                    crate::moves::Action::Strike(area, _) => Some(area),
+                    _ => None,
+                }) else {
                     continue;
                 };
-                let hitbox_with_pushbox =
-                    strike.hitbox_forward + strike.hitbox_radius + physics.pushbox_radius;
+                let hitbox_with_pushbox = area.forward + area.radius + physics.pushbox_radius;
                 match mspec.motion {
                     MoveMotion::StartupStep {
                         speed,
                         stop_distance,
-                    } if speed > 0.0 && mspec.startup_ticks > 0 => {
+                    } if speed > 0.0 && mspec.startup > 0 => {
                         checked_stepping += 1;
                         let expected = if hitbox_with_pushbox >= stop_distance {
-                            hitbox_with_pushbox
-                                + speed * DT_SECONDS * f32::from(mspec.startup_ticks)
+                            hitbox_with_pushbox + speed * DT_SECONDS * f32::from(mspec.startup)
                         } else {
                             hitbox_with_pushbox
                         };
                         assert!(
-                            opt.reach > hitbox_with_pushbox,
+                            opt.strike_reach > hitbox_with_pushbox,
                             "{:?} reach {} should exceed static reach {}",
                             opt.move_id,
-                            opt.reach,
+                            opt.strike_reach,
                             hitbox_with_pushbox
                         );
                         assert!(
-                            (opt.reach - expected).abs() < 1e-5,
+                            (opt.strike_reach - expected).abs() < 1e-5,
                             "{:?} reach {} != expected {}",
                             opt.move_id,
-                            opt.reach,
+                            opt.strike_reach,
                             expected
                         );
                     }
                     MoveMotion::Stationary => {
-                        assert!((opt.reach - hitbox_with_pushbox).abs() < 1e-5);
+                        assert!((opt.strike_reach - hitbox_with_pushbox).abs() < 1e-5);
                     }
                     _ => {}
                 }
@@ -741,11 +743,11 @@ fn no_fighter_exceeds_option_capacity_in_any_state() {
     for fighter in FighterArchetype::ALL {
         let spec = fighter_spec(fighter);
         assert!(
-            spec.ground_starters.len() + spec.ground_techniques.len() <= options::MAX_OPTIONS,
+            spec.normals.ground_starters.len() + spec.techniques.len() <= options::MAX_OPTIONS,
             "{fighter:?} grounded options exceed MAX_OPTIONS"
         );
         assert!(
-            spec.air_starters.len() <= options::MAX_OPTIONS,
+            spec.normals.air_starters.len() <= options::MAX_OPTIONS,
             "{fighter:?} air options exceed MAX_OPTIONS"
         );
         for context in [
@@ -764,8 +766,7 @@ fn no_fighter_exceeds_option_capacity_in_any_state() {
         }
         for move_id in MoveId::ALL {
             assert!(
-                spec.cancel_routes(move_id).len() + spec.ground_techniques.len()
-                    <= options::MAX_OPTIONS,
+                spec.cancel_routes(move_id).len() + spec.techniques.len() <= options::MAX_OPTIONS,
                 "{fighter:?} {move_id:?} cancels exceed MAX_OPTIONS"
             );
             for contact in contacts {
@@ -854,20 +855,20 @@ fn physical_opener_reach_matches_simulation_hit_boundary() {
             options::OptionContext::GroundedFree,
         );
         for opt in list.iter() {
-            if opt.is_projectile || opt.is_movement {
+            if !opt.has_strike() {
                 continue;
             }
             assert!(
-                physical_opener_hits_at(fighter, opt.input, opt.reach - 0.05),
+                physical_opener_hits_at(fighter, opt.input, opt.strike_reach - 0.05),
                 "{fighter:?} {:?} should hit at reach - 0.05 ({})",
                 opt.move_id,
-                opt.reach - 0.05
+                opt.strike_reach - 0.05
             );
             assert!(
-                !physical_opener_hits_at(fighter, opt.input, opt.reach + 0.15),
+                !physical_opener_hits_at(fighter, opt.input, opt.strike_reach + 0.15),
                 "{fighter:?} {:?} should miss at reach + 0.15 ({})",
                 opt.move_id,
-                opt.reach + 0.15
+                opt.strike_reach + 0.15
             );
         }
     }
@@ -875,41 +876,47 @@ fn physical_opener_reach_matches_simulation_hit_boundary() {
 
 #[test]
 fn melee_reach_never_steps_past_stop_distance() {
-    use crate::moves::{GuardBreak, HitReaction, MeleeStrike, MoveMotion, MovePayload, MoveSpec};
+    use crate::combat::HitstunKind;
+    use crate::impact::{Impact, Reaction};
+    use crate::moves::{Action, Area, MoveMotion, MoveSpec, at};
+
+    static SHORT_IMPACT: Impact = Impact {
+        damage: 40,
+        hitstop: 5,
+        blockstun: 10,
+        reaction: Reaction::Stun {
+            kind: HitstunKind::Light,
+            ticks: 12,
+            push: 2.0,
+            lift: 0.0,
+        },
+        ..Impact::DEFAULT
+    };
+
+    static SHORT_ACTIONS: [crate::moves::TimedAction; 1] = [at(
+        11,
+        Action::Strike(
+            Area {
+                forward: 0.6,
+                height: 1.0,
+                radius: 0.4,
+            },
+            &SHORT_IMPACT,
+        ),
+    )];
 
     let physics = FighterPhysicsConfig::default_duel();
     let short_hitbox_large_stop = MoveSpec {
         label: "TestShort",
-        startup_ticks: 10,
-        active_ticks: 3,
-        recovery_ticks: 10,
-        startup_homing_deg_per_tick: 0.0,
-        airborne_move: false,
-        super_armor_startup: false,
-        energy_cost: 0,
+        startup: 10,
+        active: 3,
+        recovery: 10,
         motion: MoveMotion::StartupStep {
             speed: 8.0,
             stop_distance: 2.5,
         },
-        payload: MovePayload::Melee(MeleeStrike {
-            hitbox_forward: 0.6,
-            hitbox_height: 1.0,
-            hitbox_radius: 0.4,
-            base_damage: 40,
-            charged_damage: 40,
-            hitstop_ticks: 5,
-            charged_hitstop_ticks: 5,
-            blockstun_ticks: 10,
-            energy_gain_on_hit: 0,
-            can_perfect_hit: false,
-            guard_break: GuardBreak::Never,
-            reaction: HitReaction::LightFlinch {
-                stun_ticks: 12,
-                pushback_speed: 2.0,
-            },
-        }),
-        cancel_routes: &[],
-        technique_window: None,
+        actions: &SHORT_ACTIONS,
+        ..MoveSpec::DEFAULT
     };
     let expected_static = 0.6 + 0.4 + physics.pushbox_radius;
     let reach = options::melee_reach(
@@ -930,14 +937,17 @@ fn hand_made_option() -> options::AiOption {
         affordable: true,
         startup_ticks: 5,
         windup_ticks: 5,
-        damage: 50,
-        is_projectile: false,
-        is_movement: false,
+        strike_damage: 50,
+        strike_reach: 2.5,
+        shot_damage: 0,
+        shot_range: 0.0,
+        utility: 0,
+        movement_reach: 0.0,
+        has_triggers: false,
         chargeable: false,
         breaks_guard: false,
         has_super_armor: false,
         continues_combo: false,
-        reach: 2.5,
     }
 }
 
@@ -990,11 +1000,12 @@ fn score_requires_room_for_projectile_startup_and_respects_max_range() {
         button: ButtonMask::LIGHT,
         move_id: MoveId::GravityPullOrb,
     });
-    proj.is_projectile = true;
+    proj.strike_damage = 0;
+    proj.strike_reach = 0.0;
     proj.startup_ticks = 9;
     proj.windup_ticks = crate::casting::CAST_TICKS + 9;
-    proj.damage = 100;
-    proj.reach = 16.0;
+    proj.shot_damage = 100;
+    proj.shot_range = 16.0;
 
     assert_eq!(
         scoring::score(proj, neutral_situation(1.5), balanced_profile()),
@@ -1053,7 +1064,7 @@ fn score_punishes_vulnerable_opponents_and_avoids_interruption() {
     let mut slow_strong = hand_made_option();
     slow_strong.startup_ticks = 11;
     slow_strong.windup_ticks = 11;
-    slow_strong.damage = 140;
+    slow_strong.strike_damage = 140;
     let profile = balanced_profile();
 
     let free_sit = neutral_situation(2.0);
@@ -1129,7 +1140,7 @@ fn score_and_neutral_reflect_every_profile_field() {
     let mut slow_risky = hand_made_option();
     slow_risky.startup_ticks = 10;
     slow_risky.windup_ticks = 10;
-    slow_risky.damage = 120;
+    slow_risky.strike_damage = 120;
 
     let sit = neutral_situation(2.0);
 
@@ -1247,29 +1258,17 @@ fn score_and_neutral_reflect_every_profile_field() {
 
 #[test]
 fn custom_fighter_spec_scores_and_picks_every_technique_and_longer_reach() {
-    use crate::fighters::{AiProfile, FighterSpec};
+    use crate::fighters::{AiProfile, COMMON_NORMALS, FighterSpec, NormalMoves};
     use crate::input_buffer::RelDir;
     use crate::moves::{
-        CancelTrigger, StarterRoute, TechniqueRoute, validate_starter_routes,
+        CancelTrigger, StarterRoute, TechniqueRoute, on, on_dir, validate_starter_routes,
         validate_technique_routes,
     };
 
     const CUSTOM_TECHNIQUES: [TechniqueRoute; 3] = [
-        TechniqueRoute {
-            direction: Some(RelDir::Toward),
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::ShockwaveSlam,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::RepulsorBlast,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::GravityPullOrb,
-        },
+        on_dir(RelDir::Toward, ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on(ButtonMask::HEAVY, MoveId::RepulsorBlast),
+        on(ButtonMask::LIGHT, MoveId::GravityPullOrb),
     ];
     const LONG_REACH_STARTERS: [StarterRoute; 2] = [
         StarterRoute {
@@ -1281,11 +1280,15 @@ fn custom_fighter_spec_scores_and_picks_every_technique_and_longer_reach() {
             target: CancelTarget::Move(MoveId::Rush1),
         },
     ];
+    const LONG_REACH_NORMALS: NormalMoves = NormalMoves {
+        ground_starters: &LONG_REACH_STARTERS,
+        ..COMMON_NORMALS
+    };
     let custom = FighterSpec {
         label: "Custom Specialist",
-        ground_techniques: &CUSTOM_TECHNIQUES,
-        ground_starters: &LONG_REACH_STARTERS,
-        ai_profile: AiProfile {
+        normals: &LONG_REACH_NORMALS,
+        techniques: &CUSTOM_TECHNIQUES,
+        ai: AiProfile {
             preferred_distance: 4.5,
             aggression: 55,
             technique: 80,
@@ -1295,10 +1298,13 @@ fn custom_fighter_spec_scores_and_picks_every_technique_and_longer_reach() {
         ..*fighter_spec(BRAWLER)
     };
     assert_eq!(
-        validate_technique_routes(custom.ground_techniques, custom.stats.max_energy),
+        validate_technique_routes(custom.techniques, custom.stats.max_energy),
         Ok(())
     );
-    assert_eq!(validate_starter_routes(custom.ground_starters), Ok(()));
+    assert_eq!(
+        validate_starter_routes(custom.normals.ground_starters),
+        Ok(())
+    );
 
     let physics = FighterPhysicsConfig::default_duel();
     let custom_opts = options::list_options(
@@ -1322,15 +1328,13 @@ fn custom_fighter_spec_scores_and_picks_every_technique_and_longer_reach() {
     assert!(
         custom_opts
             .normals()
-            .any(|opt| scoring::score(opt, mid_sit, custom.ai_profile) > 0),
+            .any(|opt| scoring::score(opt, mid_sit, custom.ai) > 0),
         "custom longer-reach starter should score > 0 at 3.55m"
     );
     assert!(
-        default_opts.normals().all(|opt| scoring::score(
-            opt,
-            mid_sit,
-            fighter_spec(BRAWLER).ai_profile
-        ) == 0),
+        default_opts
+            .normals()
+            .all(|opt| scoring::score(opt, mid_sit, fighter_spec(BRAWLER).ai) == 0),
         "default starters should all be out of reach at 3.55m"
     );
 
@@ -1340,8 +1344,7 @@ fn custom_fighter_spec_scores_and_picks_every_technique_and_longer_reach() {
         let sit = neutral_situation(distance);
         let mut rng = rng::XorShift32::new(42);
         for _ in 0..200 {
-            if let Some(opt) = scoring::pick_option(&custom_opts, sit, custom.ai_profile, &mut rng)
-            {
+            if let Some(opt) = scoring::pick_option(&custom_opts, sit, custom.ai, &mut rng) {
                 for (i, &route) in CUSTOM_TECHNIQUES.iter().enumerate() {
                     if opt.input == options::OptionInput::Technique(route) {
                         picked[i] = true;
@@ -1473,6 +1476,258 @@ fn difficulty_order_holds_in_mirrors_for_every_fighter() {
                 got >= min_wins,
                 "{fighter:?} {strong:?} vs {weak:?}: won {got}/{MATCHES} (needed >= {min_wins})"
             );
+        }
+    }
+}
+
+#[test]
+fn ai_handles_strike_plus_shot_self_buff_and_bad_caster_effects() {
+    use crate::fighters::{AiProfile, FighterSpec};
+    use crate::impact::{Consequence, Impact};
+    use crate::moves::{Action, TechniqueRoute, move_spec};
+
+    const TEST_TECHNIQUES: [TechniqueRoute; 4] = [
+        TechniqueRoute {
+            direction: Some(crate::input_buffer::RelDir::Toward),
+            button: ButtonMask::HEAVY,
+            move_id: MoveId::TestStrikeAndShot,
+        },
+        TechniqueRoute {
+            direction: Some(crate::input_buffer::RelDir::Away),
+            button: ButtonMask::HEAVY,
+            move_id: MoveId::TestSelfBuff,
+        },
+        TechniqueRoute {
+            direction: Some(crate::input_buffer::RelDir::Left),
+            button: ButtonMask::HEAVY,
+            move_id: MoveId::TestTradeoffBuff,
+        },
+        TechniqueRoute {
+            direction: Some(crate::input_buffer::RelDir::Right),
+            button: ButtonMask::HEAVY,
+            move_id: MoveId::TestSelfDebuff,
+        },
+    ];
+    let custom = FighterSpec {
+        label: "Test Hybrid",
+        techniques: &TEST_TECHNIQUES,
+        ai: AiProfile {
+            preferred_distance: 4.0,
+            aggression: 50,
+            technique: 75,
+            retreat: 20,
+            risk: 50,
+        },
+        ..*fighter_spec(BRAWLER)
+    };
+    let physics = FighterPhysicsConfig::default_duel();
+    let list = options::list_options(
+        &custom,
+        custom.stats.max_energy,
+        ModifierTotals::new(),
+        &physics,
+        options::OptionContext::GroundedFree,
+    );
+    let find_opt = |id: MoveId| -> options::AiOption {
+        match list.iter().find(|opt| opt.move_id == id) {
+            Some(opt) => opt,
+            None => unreachable!("missing option for {id:?}"),
+        }
+    };
+
+    let hybrid = find_opt(MoveId::TestStrikeAndShot);
+    let buff = find_opt(MoveId::TestSelfBuff);
+    let tradeoff = find_opt(MoveId::TestTradeoffBuff);
+    let debuff = find_opt(MoveId::TestSelfDebuff);
+
+    // 1. Strike + shot: inside strike reach it is judged as a strike with both damages;
+    // farther, as a projectile with only the shot's damage.
+    assert_eq!(hybrid.strike_damage, 40);
+    assert_eq!(hybrid.shot_damage, 50);
+    assert!(hybrid.strike_reach > 1.2 && hybrid.shot_range > hybrid.strike_reach);
+
+    let mut vuln_close = neutral_situation(1.2);
+    vuln_close.seen.opponent_recovering = true;
+    let hybrid_close_score = scoring::score(hybrid, vuln_close, custom.ai);
+    let strike_only_40 = options::AiOption {
+        shot_damage: 0,
+        shot_range: 0.0,
+        ..hybrid
+    };
+    let strike_only_90 = options::AiOption {
+        strike_damage: 90,
+        ..strike_only_40
+    };
+    assert_eq!(
+        hybrid_close_score,
+        scoring::score(strike_only_90, vuln_close, custom.ai),
+        "inside strike reach, strike+shot must be judged as a strike with both damages"
+    );
+    assert!(
+        hybrid_close_score > scoring::score(strike_only_40, vuln_close, custom.ai),
+        "strike+shot up close must outscore strike-only with just strike damage"
+    );
+
+    // Farther than strike reach: judged as projectile with only the shot's damage.
+    let mut vuln_far = neutral_situation(7.0);
+    vuln_far.seen.opponent_recovering = true;
+    let hybrid_far_score = scoring::score(hybrid, vuln_far, custom.ai);
+    let shot_only_50 = options::AiOption {
+        strike_damage: 0,
+        strike_reach: 0.0,
+        ..hybrid
+    };
+    assert!(hybrid_far_score > 0);
+    assert_eq!(
+        hybrid_far_score,
+        scoring::score(shot_only_50, vuln_far, custom.ai),
+        "beyond strike reach, strike+shot must be judged as a projectile with shot damage"
+    );
+    assert_eq!(
+        scoring::score(
+            hybrid,
+            neutral_situation(hybrid.shot_range + 1.0),
+            custom.ai
+        ),
+        0,
+        "strike+shot beyond shot range must score 0"
+    );
+
+    // 2. Only Triggers (self buff): reach does not matter, weight comes from utility,
+    // never chosen when rival is attacking close by.
+    let buff_close = scoring::score(buff, neutral_situation(1.2), custom.ai);
+    let buff_far = scoring::score(buff, neutral_situation(15.0), custom.ai);
+    assert!(
+        buff_close > 0 && buff_close == buff_far,
+        "buff reach must not matter: close={buff_close}, far={buff_far}"
+    );
+
+    let mut close_attacking = neutral_situation(2.0);
+    close_attacking.seen.opponent_attacking = true;
+    assert_eq!(
+        scoring::score(buff, close_attacking, custom.ai),
+        0,
+        "self buff must not be chosen when rival is attacking close by"
+    );
+    let mut far_attacking = neutral_situation(8.0);
+    far_attacking.seen.opponent_attacking = true;
+    assert!(
+        scoring::score(buff, far_attacking, custom.ai) > 0,
+        "self buff may still be chosen when rival is attacking far away"
+    );
+
+    // 3. Bad effect for caster lowers utility, never below zero in total.
+    let tradeoff_score = scoring::score(tradeoff, neutral_situation(5.0), custom.ai);
+    let debuff_score = scoring::score(debuff, neutral_situation(5.0), custom.ai);
+    assert!(
+        tradeoff_score > 0 && tradeoff_score < buff_far,
+        "bad effect on caster should lower utility: tradeoff={tradeoff_score}, buff={buff_far}"
+    );
+    assert_eq!(
+        debuff_score, 0,
+        "pure bad self-effect must clamp utility to 0 and not be chosen"
+    );
+
+    // 4. Self-buff technique is chosen sometimes in a free situation.
+    const BUFF_ONLY_TECH: [TechniqueRoute; 1] = [TechniqueRoute {
+        direction: None,
+        button: ButtonMask::LIGHT,
+        move_id: MoveId::TestSelfBuff,
+    }];
+    let buffer_fighter = FighterSpec {
+        label: "Test Buffer",
+        techniques: &BUFF_ONLY_TECH,
+        ai: AiProfile {
+            preferred_distance: 4.0,
+            aggression: 50,
+            technique: 80,
+            retreat: 20,
+            risk: 50,
+        },
+        ..*fighter_spec(BRAWLER)
+    };
+    let buf_opts = options::list_options(
+        &buffer_fighter,
+        buffer_fighter.stats.max_energy,
+        ModifierTotals::new(),
+        &physics,
+        options::OptionContext::GroundedFree,
+    );
+    let mut chosen = 0_u32;
+    for seed in 1..=200_u32 {
+        let mut rng = rng::XorShift32::new(seed);
+        let mut plan = scoring::PlanState::new();
+        let order = scoring::decide_free_action(
+            &mut plan,
+            scoring::FreeSituation {
+                seen: perception::Observation::unaware(glam::Vec3::new(0.0, 0.0, 6.0)),
+                distance: 6.0,
+                profile: buffer_fighter.ai,
+                is_guarding: false,
+                dash_ready: true,
+            },
+            &buf_opts,
+            AiLevel::Normal,
+            &mut rng,
+        );
+        if order == scoring::ActionOrder::Press(options::OptionInput::Technique(BUFF_ONLY_TECH[0]))
+        {
+            chosen += 1;
+        }
+    }
+    assert!(
+        chosen >= 5,
+        "expected self-buff technique to be chosen sometimes in a free situation, got {chosen}"
+    );
+
+    // Utility also reads non-damage consequences inside impact `then` lists.
+    static DEBUFF_IMPACT: crate::impact::Impact = crate::impact::Impact {
+        damage: 40,
+        then: &[
+            crate::impact::Consequence::Apply(
+                crate::impact::Target::Rival,
+                &crate::moves::test_moves::RIVAL_DEBUFF,
+            ),
+            crate::impact::Consequence::Energy(crate::impact::Target::Caster, 80),
+        ],
+        ..crate::impact::Impact::DEFAULT
+    };
+    static DEBUFF_ACTIONS: [crate::moves::TimedAction; 1] = [crate::moves::at(
+        5,
+        crate::moves::Action::Strike(
+            crate::moves::Area {
+                forward: 1.0,
+                height: 1.0,
+                radius: 0.5,
+            },
+            &DEBUFF_IMPACT,
+        ),
+    )];
+    let debuff_strike_spec = crate::moves::MoveSpec {
+        label: "DebuffStrike",
+        startup: 4,
+        active: 2,
+        recovery: 6,
+        actions: &DEBUFF_ACTIONS,
+        ..crate::moves::MoveSpec::DEFAULT
+    };
+    assert!(options::move_utility(&debuff_strike_spec) > 0);
+
+    // Damage is scored apart: a move that only strikes, shoots or plants adds no utility.
+    let only_damage = |impact: &Impact| {
+        impact
+            .then
+            .iter()
+            .all(|c| matches!(c, Consequence::Plant { .. }))
+    };
+    for id in MoveId::ALL {
+        let spec = move_spec(id);
+        if spec.actions.iter().all(|timed| match timed.action {
+            Action::Strike(_, impact) => only_damage(impact),
+            Action::Shoot(projectile) => only_damage(projectile.on_hit),
+            Action::Trigger(_) => false,
+        }) {
+            assert_eq!(options::move_utility(spec), 0, "{id:?}");
         }
     }
 }

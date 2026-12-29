@@ -1,5 +1,7 @@
 mod actions;
+mod consequences;
 mod hits;
+mod impact;
 mod movement;
 mod projectiles;
 mod techniques;
@@ -19,10 +21,13 @@ use crate::frame_meter::{FrameMeter, FrameStateKind};
 use crate::input::{DualInputFrame, FighterSlot};
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
 use crate::projectiles::ProjectilePool;
+use crate::rituals::RitualSpec;
 use actions::advance_fighter_tick;
+use consequences::{perform_ritual, run_move_triggers};
 use hits::resolve_combat_collisions;
+use impact::tick_planted_impacts;
 use movement::{clamp_fighter_to_arena, resolve_pushboxes};
-use projectiles::{step_and_resolve_projectiles, tick_pending_echo};
+use projectiles::step_and_resolve_projectiles;
 use vanish::try_stun_cancel_vanish;
 
 const SPAWN_HALF_SEPARATION: f32 = 3.5;
@@ -169,10 +174,22 @@ impl ArenaSimulation {
         };
 
         if !p1_frozen {
-            tick_pending_echo(FighterSlot::P1, &mut self.p1, &self.p2, &mut events);
+            tick_planted_impacts(
+                &mut self.p1,
+                &mut self.p2,
+                current_tick,
+                &self.config,
+                &mut events,
+            );
         }
         if !p2_frozen {
-            tick_pending_echo(FighterSlot::P2, &mut self.p2, &self.p1, &mut events);
+            tick_planted_impacts(
+                &mut self.p2,
+                &mut self.p1,
+                current_tick,
+                &self.config,
+                &mut events,
+            );
         }
 
         // Phase 3 & 4: Action transitions, BT3 techniques, cancel DAG, kinematics & homing.
@@ -230,7 +247,8 @@ impl ArenaSimulation {
             self.p2.facing = resolve_lock_on_xz(p2_post, p1_post, self.p2.facing);
         }
 
-        // Phase 5: Simultaneous melee & projectile collisions.
+        // Phase 5: Simultaneous move triggers, then melee & projectile collisions.
+        run_move_triggers(&mut self.p1, !p1_frozen, &mut self.p2, !p2_frozen);
         resolve_combat_collisions(
             &mut self.p1,
             &mut self.p2,
@@ -276,6 +294,17 @@ impl ArenaSimulation {
         events
     }
 
+    /// Pays `ritual.price` and applies `ritual.effects` through the shared consequence pipeline.
+    /// Returns `false` with no state change when the caster is knocked out or cannot pay an
+    /// `Energy` price.
+    pub fn perform_ritual(&mut self, slot: FighterSlot, ritual: &'static RitualSpec) -> bool {
+        let (caster, rival) = match slot {
+            FighterSlot::P1 => (&mut self.p1, &mut self.p2),
+            FighterSlot::P2 => (&mut self.p2, &mut self.p1),
+        };
+        perform_ritual(slot, caster, rival, ritual)
+    }
+
     #[must_use]
     pub const fn tick(&self) -> Tick {
         self.tick
@@ -311,6 +340,11 @@ impl ArenaSimulation {
             FighterSlot::P1 => &mut self.p1,
             FighterSlot::P2 => &mut self.p2,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn projectiles_mut(&mut self) -> &mut ProjectilePool {
+        &mut self.projectiles
     }
 
     #[must_use]
@@ -361,7 +395,7 @@ fn settle_knock_out(fighter: &mut FighterState) {
     if !fighter.is_knocked_out() {
         return;
     }
-    fighter.pending_echo = None;
+    fighter.planted.clear();
     if matches!(
         fighter.action,
         ActionState::Hitstun { .. } | ActionState::Knockdown { .. }

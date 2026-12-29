@@ -111,13 +111,15 @@ fn full_power_scales_projectile_damage_and_size() {
     let [first, second] = arch.boost_sequence();
     let (mut sim, _, _) = cast_primary(arch, &[(FIRST, first), (SECOND, second)]);
     let mut radius = 0.0;
+    let mut base_radius = 0.0;
     for _ in 0..60 {
         let _ = sim.step(DualInputFrame::NEUTRAL);
         if let Some(proj) = sim.projectiles().iter().next() {
             radius = proj.radius;
+            base_radius = proj.spec.radius;
         }
     }
-    assert!(radius > projectile_spec(ProjectileKind::GravityPull).radius);
+    assert!(radius > base_radius && base_radius > 0.0);
     assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 120);
 }
 

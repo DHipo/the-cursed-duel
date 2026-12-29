@@ -9,15 +9,54 @@ use super::rng::XorShift32;
 
 /// Closing rate (m/s) used to turn a neutral projectile's windup into required safe room.
 const PROJECTILE_ROOM_RATE: f32 = 8.2;
+/// Minimum separation (m) required to use a trigger-only move while the rival is attacking.
+const TRIGGER_SAFE_ATTACK_DISTANCE: f32 = 4.5;
 const BASE_STUN_VANISH_PERCENT: u32 = 15;
 
 /// Situation snapshot used to score one candidate move.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct ScoreSituation {
+pub(crate) struct ScoreSituation {
     pub seen: Observation,
     pub distance: f32,
     pub in_combo: bool,
     pub blocked_in_a_row: u8,
+}
+
+/// How an option is judged at the current distance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OptionMode {
+    Movement,
+    TriggerOnly,
+    Strike { damage: u16 },
+    Shot { damage: u16 },
+}
+
+fn option_mode(option: AiOption, situation: ScoreSituation) -> OptionMode {
+    if option.is_movement() {
+        return OptionMode::Movement;
+    }
+    if option.is_trigger_only() {
+        return OptionMode::TriggerOnly;
+    }
+    if option.has_strike() && option.has_shot() {
+        if situation.distance <= option.strike_reach {
+            OptionMode::Strike {
+                damage: option.strike_damage.saturating_add(option.shot_damage),
+            }
+        } else {
+            OptionMode::Shot {
+                damage: option.shot_damage,
+            }
+        }
+    } else if option.has_strike() {
+        OptionMode::Strike {
+            damage: option.strike_damage,
+        }
+    } else {
+        OptionMode::Shot {
+            damage: option.shot_damage,
+        }
+    }
 }
 
 /// Current plan while the fighter is free to act.
@@ -112,14 +151,15 @@ pub(super) struct FreeSituation {
 /// Each named consideration returns an integer weight centered around `100` (`1.0x`), combined
 /// in one place so every influence is visible and testable on its own.
 #[must_use]
-pub(super) fn score(option: AiOption, situation: ScoreSituation, profile: AiProfile) -> u32 {
+pub(crate) fn score(option: AiOption, situation: ScoreSituation, profile: AiProfile) -> u32 {
     let affordable = affordable_weight(option);
-    let reach = reach_weight(option, situation);
+    let mode = option_mode(option, situation);
+    let reach = reach_weight(option, mode, situation);
     if affordable == 0 || reach == 0 {
         return 0;
     }
-    let guard = guard_weight(option, situation);
-    let punish = punish_weight(option, situation, profile);
+    let guard = guard_weight(option, mode, situation);
+    let punish = punish_weight(option, mode, situation, profile);
     let continuation = continuation_weight(option, situation);
     let personality = personality_weight(option, profile);
 
@@ -140,46 +180,63 @@ const fn affordable_weight(option: AiOption) -> u32 {
     if option.affordable { 100 } else { 0 }
 }
 
-fn reach_weight(option: AiOption, situation: ScoreSituation) -> u32 {
-    if option.is_movement {
-        return if situation.in_combo || situation.distance <= option.reach {
-            100
-        } else {
-            0
-        };
-    }
-    if option.is_projectile {
-        if situation.distance > option.reach {
-            return 0;
+fn reach_weight(option: AiOption, mode: OptionMode, situation: ScoreSituation) -> u32 {
+    match mode {
+        OptionMode::Movement => {
+            if situation.in_combo || situation.distance <= option.movement_reach {
+                100
+            } else {
+                0
+            }
         }
-        if situation.in_combo {
-            return 100;
+        OptionMode::TriggerOnly => {
+            if option.utility == 0
+                || (situation.seen.opponent_attacking
+                    && situation.distance <= TRIGGER_SAFE_ATTACK_DISTANCE)
+            {
+                0
+            } else {
+                100
+            }
         }
-        let mut min_room = f32::from(option.windup_ticks) * DT_SECONDS * PROJECTILE_ROOM_RATE;
-        if situation.seen.opponent_vulnerable() {
-            min_room *= 0.55;
+        OptionMode::Shot { .. } => {
+            if situation.distance > option.shot_range {
+                return 0;
+            }
+            if situation.in_combo {
+                return 100;
+            }
+            let mut min_room = f32::from(option.windup_ticks) * DT_SECONDS * PROJECTILE_ROOM_RATE;
+            if situation.seen.opponent_vulnerable() {
+                min_room *= 0.55;
+            }
+            if situation.distance < min_room {
+                return 0;
+            }
+            if situation.distance >= min_room + 1.5 {
+                125
+            } else {
+                100
+            }
         }
-        if situation.distance < min_room {
-            return 0;
+        OptionMode::Strike { .. } => {
+            if situation.distance <= option.strike_reach {
+                100
+            } else if situation.in_combo {
+                // Cancel routes only open after contact or pursuit; delayed perception can slightly
+                // overstate separation when the target was moving into the strike.
+                70
+            } else {
+                0
+            }
         }
-        return if situation.distance >= min_room + 1.5 {
-            125
-        } else {
-            100
-        };
-    }
-    if situation.distance <= option.reach {
-        100
-    } else if situation.in_combo {
-        // Cancel routes only open after contact or pursuit; delayed perception can slightly
-        // overstate separation when the target was moving into the strike.
-        70
-    } else {
-        0
     }
 }
 
-const fn guard_weight(option: AiOption, situation: ScoreSituation) -> u32 {
+const fn guard_weight(option: AiOption, mode: OptionMode, situation: ScoreSituation) -> u32 {
+    if matches!(mode, OptionMode::TriggerOnly) {
+        return 100;
+    }
     let blocks = if situation.blocked_in_a_row > 5 {
         5
     } else {
@@ -200,8 +257,32 @@ const fn guard_weight(option: AiOption, situation: ScoreSituation) -> u32 {
     }
 }
 
-const fn punish_weight(option: AiOption, situation: ScoreSituation, profile: AiProfile) -> u32 {
-    let damage = option.damage as u32;
+const fn punish_weight(
+    option: AiOption,
+    mode: OptionMode,
+    situation: ScoreSituation,
+    profile: AiProfile,
+) -> u32 {
+    let utility = option.utility as u32;
+    if matches!(mode, OptionMode::TriggerOnly) {
+        if utility == 0 {
+            return 0;
+        }
+        return if situation.in_combo {
+            40 + utility / 2
+        } else if situation.seen.opponent_vulnerable() {
+            100 + utility
+        } else {
+            60 + utility
+        };
+    }
+
+    let damage = match mode {
+        OptionMode::Strike { damage } | OptionMode::Shot { damage } => damage as u32,
+        OptionMode::Movement | OptionMode::TriggerOnly => 0,
+    };
+    let value = damage + utility;
+    let is_shot = matches!(mode, OptionMode::Shot { .. });
     let risk = profile.risk as u32;
 
     if situation.in_combo {
@@ -212,12 +293,12 @@ const fn punish_weight(option: AiOption, situation: ScoreSituation, profile: AiP
         } else {
             100
         };
-        return (speed_base + damage / 4) * risk_shift / 100;
+        return (speed_base + value / 4) * risk_shift / 100;
     }
 
     if situation.seen.opponent_vulnerable() {
-        let mut weight = 100 + damage;
-        if situation.seen.opponent_down && !option.is_projectile && option.windup_ticks <= 7 {
+        let mut weight = 100 + value;
+        if situation.seen.opponent_down && !is_shot && option.windup_ticks <= 7 {
             weight /= 2;
         }
         return weight;
@@ -226,19 +307,20 @@ const fn punish_weight(option: AiOption, situation: ScoreSituation, profile: AiP
     // Neutral against an active opponent who can interrupt slow moves.
     // Super armor only protects attack startup, not a neutral cast windup.
     let armored_now = option.has_super_armor && option.windup_ticks == option.startup_ticks;
-    let mut weight = if option.is_projectile {
-        100 + damage / 3
+    let mut weight = if is_shot {
+        100 + value / 3
     } else {
         let speed_base = 270_u32.saturating_sub(option.windup_ticks as u32 * 24);
         let speed_base = if speed_base < 15 { 15 } else { speed_base };
-        if armored_now {
+        let base = if armored_now {
             speed_base + 60
         } else {
             speed_base
-        }
+        };
+        base + utility / 3
     };
 
-    if situation.seen.opponent_attacking && !armored_now && !option.is_projectile {
+    if situation.seen.opponent_attacking && !armored_now && !is_shot {
         let interrupt_scale = if option.windup_ticks >= 8 { 60 } else { 85 };
         weight = weight * interrupt_scale / 100;
     }
@@ -422,15 +504,16 @@ fn choose_neutral_intent(
     let profile = situation.profile;
     let mut best_melee: u32 = 0;
     let mut best_ranged: u32 = 0;
+    let mut best_utility: u32 = 0;
     for opt in options.iter() {
         let s = score(opt, score_sit, profile);
-        if opt.is_projectile {
-            best_ranged = best_ranged.max(s);
-        } else {
-            best_melee = best_melee.max(s);
+        match option_mode(opt, score_sit) {
+            OptionMode::Shot { .. } => best_ranged = best_ranged.max(s),
+            OptionMode::TriggerOnly => best_utility = best_utility.max(s),
+            OptionMode::Strike { .. } | OptionMode::Movement => best_melee = best_melee.max(s),
         }
     }
-    let best_attack = best_melee.max(best_ranged);
+    let best_attack = best_melee.max(best_ranged).max(best_utility);
     let has_ranged = best_ranged > 0;
     let distance = situation.distance;
     let agg = u32::from(profile.aggression);
@@ -454,6 +537,7 @@ fn choose_neutral_intent(
         // Outside preferred close distance with no ranged option, prefer stepping closer first
         // rather than throwing slow max-range swings on every tick.
         if !has_ranged
+            && best_utility == 0
             && distance > profile.preferred_distance
             && !situation.seen.opponent_vulnerable()
         {
@@ -620,10 +704,10 @@ pub(super) fn choose_follow_up(
     Some(order_for_option(chosen, situation, profile, level, rng))
 }
 
-/// Projectiles want distance while casting; melee techniques stay on top of the opponent.
+/// Non-strike techniques want distance while casting; melee techniques stay on top of the rival.
 #[must_use]
-pub(super) const fn cast_walk_forward(is_projectile: bool) -> f32 {
-    if is_projectile { -1.0 } else { 1.0 }
+pub(super) const fn cast_walk_forward(keep_distance: bool) -> f32 {
+    if keep_distance { -1.0 } else { 1.0 }
 }
 
 /// Considers one Vanish per stun; otherwise keeps guarding through blockstun.

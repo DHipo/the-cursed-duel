@@ -80,7 +80,7 @@ impl FighterCardModel {
     pub fn from_spec(slot: FighterSlot, spec: &FighterSpec, status: SideStatus) -> Self {
         let stats = spec.stats;
         let techniques = spec
-            .ground_techniques
+            .techniques
             .iter()
             .map(|route| {
                 let m = move_spec(route.move_id);
@@ -861,44 +861,17 @@ const fn roster_cell_variation(p1: bool, p2: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use combat_core::{
-        AiProfile, BoostKeys, ButtonMask, DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS,
-        FighterStats, MoveId, RelDir, TechniqueRoute, TickWindow,
-    };
+    use combat_core::{ButtonMask, FighterStats, MoveId, RelDir, TechniqueRoute, on, on_dir};
 
     use super::*;
 
     const SIX_ROUTES: [TechniqueRoute; 6] = [
-        TechniqueRoute {
-            direction: Some(RelDir::Toward),
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::ShockwaveSlam,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Away),
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::RepulsorBlast,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Left),
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::EchoSlab,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Right),
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::GravityPullOrb,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::ShockwaveSlam,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::EchoSlab,
-        },
+        on_dir(RelDir::Toward, ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on_dir(RelDir::Away, ButtonMask::HEAVY, MoveId::RepulsorBlast),
+        on_dir(RelDir::Left, ButtonMask::LIGHT, MoveId::EchoSlab),
+        on_dir(RelDir::Right, ButtonMask::LIGHT, MoveId::GravityPullOrb),
+        on(ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on(ButtonMask::LIGHT, MoveId::EchoSlab),
     ];
 
     fn spec_with_tier(label: &'static str, power: PowerTier) -> FighterSpec {
@@ -906,28 +879,10 @@ mod tests {
             label,
             stats: FighterStats {
                 power,
-                max_hp: 1000,
-                damage_percent: 100,
-                speed_percent: 100,
-                max_energy: 1000,
-                starting_energy: 300,
-                energy_regen: 4,
+                ..FighterStats::DEFAULT
             },
-            homing_dash_speed_scale: 1.0,
-            sidestep_speed_scale: 1.0,
-            perfect_hit_charge: TickWindow { start: 20, end: 22 },
-            boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_A],
-            ground_techniques: &SIX_ROUTES,
-            ground_starters: &DEFAULT_GROUND_STARTERS,
-            air_starters: &DEFAULT_AIR_STARTERS,
-            combo_overrides: &[],
-            ai_profile: AiProfile {
-                preferred_distance: 3.0,
-                aggression: 50,
-                technique: 50,
-                retreat: 50,
-                risk: 50,
-            },
+            techniques: &SIX_ROUTES,
+            ..FighterSpec::DEFAULT
         }
     }
 
@@ -967,8 +922,8 @@ mod tests {
                     stat.label
                 );
             }
-            assert_eq!(card.techniques.len(), spec.ground_techniques.len());
-            for (route, tech) in spec.ground_techniques.iter().zip(card.techniques.iter()) {
+            assert_eq!(card.techniques.len(), spec.techniques.len());
+            for (route, tech) in spec.techniques.iter().zip(card.techniques.iter()) {
                 let m = move_spec(route.move_id);
                 assert_eq!(tech.name, m.label);
                 assert_eq!(tech.cost, m.energy_cost);

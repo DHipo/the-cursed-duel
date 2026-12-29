@@ -70,7 +70,7 @@ pub fn controls_for(spec: &FighterSpec, bindings: SideBindings<'_>) -> SideContr
         .collect();
 
     let techniques = spec
-        .ground_techniques
+        .techniques
         .iter()
         .map(|&route| {
             let move_data = move_spec(route.move_id);
@@ -279,9 +279,8 @@ const fn button_mask_to_button(mask: ButtonMask) -> Option<Buttons> {
 #[cfg(test)]
 mod tests {
     use combat_core::{
-        AiProfile, BoostKeys, ButtonMask, DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS,
-        FighterArchetype, FighterSlot, FighterStats, MoveId, PowerTier, RelDir, TechniqueRoute,
-        TickWindow, fighter_spec, move_spec,
+        BoostKeys, ButtonMask, FighterArchetype, FighterSlot, MoveId, RelDir, TechniqueRoute,
+        fighter_spec, move_spec, on, on_dir,
     };
     use godot::global::{JoyButton, Key, MouseButton};
 
@@ -292,64 +291,19 @@ mod tests {
     };
 
     const SIX_ROUTES: [TechniqueRoute; 6] = [
-        TechniqueRoute {
-            direction: Some(RelDir::Toward),
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::ShockwaveSlam,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Away),
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::RepulsorBlast,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Left),
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::EchoSlab,
-        },
-        TechniqueRoute {
-            direction: Some(RelDir::Right),
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::GravityPullOrb,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::HEAVY,
-            move_id: MoveId::ShockwaveSlam,
-        },
-        TechniqueRoute {
-            direction: None,
-            button: ButtonMask::LIGHT,
-            move_id: MoveId::EchoSlab,
-        },
+        on_dir(RelDir::Toward, ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on_dir(RelDir::Away, ButtonMask::HEAVY, MoveId::RepulsorBlast),
+        on_dir(RelDir::Left, ButtonMask::LIGHT, MoveId::EchoSlab),
+        on_dir(RelDir::Right, ButtonMask::LIGHT, MoveId::GravityPullOrb),
+        on(ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on(ButtonMask::LIGHT, MoveId::EchoSlab),
     ];
 
     const SIX_TECH_SPEC: FighterSpec = FighterSpec {
         label: "Six Route Tester",
-        stats: FighterStats {
-            power: PowerTier::Standard,
-            max_hp: 1000,
-            damage_percent: 100,
-            speed_percent: 100,
-            max_energy: 1000,
-            starting_energy: 300,
-            energy_regen: 4,
-        },
-        homing_dash_speed_scale: 1.0,
-        sidestep_speed_scale: 1.0,
-        perfect_hit_charge: TickWindow { start: 20, end: 22 },
         boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_B],
-        ground_techniques: &SIX_ROUTES,
-        ground_starters: &DEFAULT_GROUND_STARTERS,
-        air_starters: &DEFAULT_AIR_STARTERS,
-        combo_overrides: &[],
-        ai_profile: AiProfile {
-            preferred_distance: 3.0,
-            aggression: 50,
-            technique: 50,
-            retreat: 50,
-            risk: 50,
-        },
+        techniques: &SIX_ROUTES,
+        ..FighterSpec::DEFAULT
     };
 
     #[test]
@@ -360,7 +314,7 @@ mod tests {
                 for pad in [false, true] {
                     let sheet = controls_for(spec, bindings_for(slot, pad));
                     assert_eq!(sheet.basic.len(), ControlAction::ALL.len());
-                    assert_eq!(sheet.techniques.len(), spec.ground_techniques.len());
+                    assert_eq!(sheet.techniques.len(), spec.techniques.len());
                     for row in sheet.all_rows() {
                         assert!(!row.action.is_empty(), "empty action for {arch:?} {slot:?}");
                         assert!(
@@ -370,7 +324,7 @@ mod tests {
                             row.action
                         );
                     }
-                    for (route, row) in spec.ground_techniques.iter().zip(sheet.techniques.iter()) {
+                    for (route, row) in spec.techniques.iter().zip(sheet.techniques.iter()) {
                         let expected_move = move_spec(route.move_id);
                         assert_eq!(row.action, expected_move.label);
                         assert_eq!(row.cost, Some(expected_move.energy_cost));

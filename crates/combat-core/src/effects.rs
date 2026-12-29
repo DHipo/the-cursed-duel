@@ -40,34 +40,6 @@ pub enum Modifier {
     Disable(Capability),
 }
 
-/// Closed table of timed effects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EffectId {
-    Momentum,
-    #[cfg(test)]
-    TestDamageDealt,
-    #[cfg(test)]
-    TestDamageDealtExtra,
-    #[cfg(test)]
-    TestDamageTaken,
-    #[cfg(test)]
-    TestSpeed,
-    #[cfg(test)]
-    TestEnergyGain,
-    #[cfg(test)]
-    TestEnergyCost,
-    #[cfg(test)]
-    TestNoGuard,
-    #[cfg(test)]
-    TestNoVanish,
-    #[cfg(test)]
-    TestNoTechniques,
-    #[cfg(test)]
-    TestNoJump,
-    #[cfg(test)]
-    TestNoDash,
-}
-
 /// Immutable data of one timed effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EffectSpec {
@@ -76,124 +48,31 @@ pub struct EffectSpec {
     pub modifiers: &'static [Modifier],
 }
 
-static MOMENTUM_SPEC: EffectSpec = EffectSpec {
-    label: "MOMENTUM",
+/// Momentum buff granted by landing a Perfect Hit.
+pub static MOMENTUM: EffectSpec = EffectSpec {
+    label: "IMPULSO",
     duration_ticks: 600,
     modifiers: &[Modifier::EnergyCost(-20), Modifier::EnergyGain(25)],
 };
 
-#[cfg(test)]
-static TEST_DAMAGE_DEALT_SPEC: EffectSpec = EffectSpec {
-    label: "DMG+",
-    duration_ticks: 60,
-    modifiers: &[Modifier::DamageDealt(50)],
-};
-
-#[cfg(test)]
-static TEST_DAMAGE_DEALT_EXTRA_SPEC: EffectSpec = EffectSpec {
-    label: "DMG++",
-    duration_ticks: 60,
-    modifiers: &[Modifier::DamageDealt(20)],
-};
-
-#[cfg(test)]
-static TEST_DAMAGE_TAKEN_SPEC: EffectSpec = EffectSpec {
-    label: "VULN",
-    duration_ticks: 60,
-    modifiers: &[Modifier::DamageTaken(50)],
-};
-
-#[cfg(test)]
-static TEST_SPEED_SPEC: EffectSpec = EffectSpec {
-    label: "HASTE",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Speed(50)],
-};
-
-#[cfg(test)]
-static TEST_ENERGY_GAIN_SPEC: EffectSpec = EffectSpec {
-    label: "GAIN+",
-    duration_ticks: 60,
-    modifiers: &[Modifier::EnergyGain(50)],
-};
-
-#[cfg(test)]
-static TEST_ENERGY_COST_SPEC: EffectSpec = EffectSpec {
-    label: "COST+",
-    duration_ticks: 60,
-    modifiers: &[Modifier::EnergyCost(50)],
-};
-
-#[cfg(test)]
-static TEST_NO_GUARD_SPEC: EffectSpec = EffectSpec {
-    label: "NO GUARD",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Disable(Capability::Guard)],
-};
-
-#[cfg(test)]
-static TEST_NO_VANISH_SPEC: EffectSpec = EffectSpec {
-    label: "NO VANISH",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Disable(Capability::Vanish)],
-};
-
-#[cfg(test)]
-static TEST_NO_TECHNIQUES_SPEC: EffectSpec = EffectSpec {
-    label: "SILENCE",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Disable(Capability::Techniques)],
-};
-
-#[cfg(test)]
-static TEST_NO_JUMP_SPEC: EffectSpec = EffectSpec {
-    label: "GROUNDED",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Disable(Capability::Jump)],
-};
-
-#[cfg(test)]
-static TEST_NO_DASH_SPEC: EffectSpec = EffectSpec {
-    label: "SNARED",
-    duration_ticks: 60,
-    modifiers: &[Modifier::Disable(Capability::Dash)],
-};
-
-/// Returns the static data of an effect.
+/// Two effects are the same when their specs share an address or have identical data.
+#[inline]
 #[must_use]
-pub const fn effect_spec(id: EffectId) -> &'static EffectSpec {
-    match id {
-        EffectId::Momentum => &MOMENTUM_SPEC,
-        #[cfg(test)]
-        EffectId::TestDamageDealt => &TEST_DAMAGE_DEALT_SPEC,
-        #[cfg(test)]
-        EffectId::TestDamageDealtExtra => &TEST_DAMAGE_DEALT_EXTRA_SPEC,
-        #[cfg(test)]
-        EffectId::TestDamageTaken => &TEST_DAMAGE_TAKEN_SPEC,
-        #[cfg(test)]
-        EffectId::TestSpeed => &TEST_SPEED_SPEC,
-        #[cfg(test)]
-        EffectId::TestEnergyGain => &TEST_ENERGY_GAIN_SPEC,
-        #[cfg(test)]
-        EffectId::TestEnergyCost => &TEST_ENERGY_COST_SPEC,
-        #[cfg(test)]
-        EffectId::TestNoGuard => &TEST_NO_GUARD_SPEC,
-        #[cfg(test)]
-        EffectId::TestNoVanish => &TEST_NO_VANISH_SPEC,
-        #[cfg(test)]
-        EffectId::TestNoTechniques => &TEST_NO_TECHNIQUES_SPEC,
-        #[cfg(test)]
-        EffectId::TestNoJump => &TEST_NO_JUMP_SPEC,
-        #[cfg(test)]
-        EffectId::TestNoDash => &TEST_NO_DASH_SPEC,
-    }
+pub fn same_effect(a: &'static EffectSpec, b: &'static EffectSpec) -> bool {
+    core::ptr::eq(a, b) || a == b
 }
 
 /// One timed effect currently active on a fighter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Eq)]
 pub struct ActiveEffect {
-    pub id: EffectId,
+    pub spec: &'static EffectSpec,
     pub ticks_left: u16,
+}
+
+impl PartialEq for ActiveEffect {
+    fn eq(&self, other: &Self) -> bool {
+        self.ticks_left == other.ticks_left && same_effect(self.spec, other.spec)
+    }
 }
 
 /// Fixed-capacity list of active timed effects carried by a fighter.
@@ -228,20 +107,26 @@ impl ActiveEffects {
     }
 
     #[must_use]
-    pub fn ticks_left(&self, id: EffectId) -> Option<u16> {
-        self.iter().find(|e| e.id == id).map(|e| e.ticks_left)
+    pub fn ticks_left(&self, spec: &'static EffectSpec) -> Option<u16> {
+        self.iter()
+            .find(|e| same_effect(e.spec, spec))
+            .map(|e| e.ticks_left)
     }
 
-    /// Applies `id` for `duration_ticks`, refreshing to the longer time if already active.
+    /// Applies `spec` for `duration_ticks`, refreshing to the longer time if already active.
     /// Returns the evicted effect if the list was full and another entry had to be replaced.
-    pub fn apply(&mut self, id: EffectId, duration_ticks: u16) -> Option<EffectId> {
+    pub fn apply(
+        &mut self,
+        spec: &'static EffectSpec,
+        duration_ticks: u16,
+    ) -> Option<&'static EffectSpec> {
         if duration_ticks == 0 {
             return None;
         }
         let len = self.len();
         for slot in &mut self.items[..len] {
             if let Some(effect) = slot
-                && effect.id == id
+                && same_effect(effect.spec, spec)
             {
                 effect.ticks_left = effect.ticks_left.max(duration_ticks);
                 return None;
@@ -249,7 +134,7 @@ impl ActiveEffects {
         }
         if len < MAX_ACTIVE_EFFECTS {
             self.items[len] = Some(ActiveEffect {
-                id,
+                spec,
                 ticks_left: duration_ticks,
             });
             self.len += 1;
@@ -265,9 +150,9 @@ impl ActiveEffects {
                 victim_idx = i;
             }
         }
-        let evicted = self.items[victim_idx].map(|e| e.id);
+        let evicted = self.items[victim_idx].map(|e| e.spec);
         self.items[victim_idx] = Some(ActiveEffect {
-            id,
+            spec,
             ticks_left: duration_ticks,
         });
         evicted
@@ -275,7 +160,7 @@ impl ActiveEffects {
 
     /// Decrements every active effect by one tick, removing expired ones and invoking `on_expired`.
     #[inline]
-    pub fn tick(&mut self, mut on_expired: impl FnMut(EffectId)) {
+    pub fn tick(&mut self, mut on_expired: impl FnMut(&'static EffectSpec)) {
         if self.len == 0 {
             return;
         }
@@ -286,7 +171,7 @@ impl ActiveEffects {
                 continue;
             };
             if effect.ticks_left <= 1 {
-                on_expired(effect.id);
+                on_expired(effect.spec);
             } else {
                 effect.ticks_left -= 1;
                 self.items[write] = Some(effect);
@@ -368,7 +253,7 @@ impl ModifierTotals {
             return totals;
         }
         for active in effects.iter() {
-            totals.add_slice(effect_spec(active.id).modifiers);
+            totals.add_slice(active.spec.modifiers);
         }
         totals
     }
@@ -379,11 +264,13 @@ impl ModifierTotals {
     }
 
     #[must_use]
+    pub const fn outgoing_damage_percent(&self, stats: FighterStats) -> i32 {
+        (stats.damage_percent as i32).saturating_add(self.damage_dealt)
+    }
+
+    #[must_use]
     pub const fn outgoing_damage(&self, stats: FighterStats, base: u16) -> u16 {
-        apply_percent(
-            base,
-            (stats.damage_percent as i32).saturating_add(self.damage_dealt),
-        )
+        apply_percent(base, self.outgoing_damage_percent(stats))
     }
 
     #[must_use]

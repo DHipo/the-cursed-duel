@@ -108,7 +108,7 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
     let mut reachable = HashSet::new();
     let mut queue = VecDeque::new();
 
-    for route in spec.ground_techniques {
+    for route in spec.techniques {
         routes.push(RouteKey {
             fighter,
             source: RouteSource::Ground,
@@ -120,7 +120,7 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
         }
     }
 
-    for route in spec.ground_starters {
+    for route in spec.normals.ground_starters {
         routes.push(RouteKey {
             fighter,
             source: RouteSource::Ground,
@@ -133,7 +133,7 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
         }
     }
 
-    for route in spec.air_starters {
+    for route in spec.normals.air_starters {
         routes.push(RouteKey {
             fighter,
             source: RouteSource::Air,
@@ -148,7 +148,7 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
 
     while let Some(move_id) = queue.pop_front() {
         if move_spec(move_id).technique_window.is_some() {
-            for route in spec.ground_techniques {
+            for route in spec.techniques {
                 if reachable.insert(route.move_id) {
                     queue.push_back(route.move_id);
                 }
@@ -167,7 +167,7 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
             continue;
         }
         if move_spec(move_id).technique_window.is_some() {
-            for route in spec.ground_techniques {
+            for route in spec.techniques {
                 routes.push(RouteKey {
                     fighter,
                     source: RouteSource::Move(move_id),

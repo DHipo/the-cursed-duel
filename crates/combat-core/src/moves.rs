@@ -1,7 +1,19 @@
+mod table;
+#[cfg(test)]
+mod tests;
+mod validate;
+
 use crate::combat::AttackContact;
-use crate::fighters::{brawler, common, tactician};
+use crate::impact::{Consequence, Impact};
 use crate::input_buffer::{ButtonMask, RelDir};
-use crate::projectiles::{ProjectileKind, ProjectileSpec, projectile_spec};
+use crate::projectiles::ProjectileSpec;
+
+#[cfg(test)]
+pub(crate) use table::test_moves;
+pub use table::{MoveId, move_spec};
+pub use validate::{
+    validate_cancel_routes, validate_move_spec, validate_starter_routes, validate_technique_routes,
+};
 
 /// Hold duration (ticks) required for `HeavySmash` to become fully charged (guard-break).
 pub const HEAVY_FULL_CHARGE_TICKS: u16 = 16;
@@ -15,61 +27,6 @@ pub const VANISH_DURATION_TICKS: u16 = 10;
 /// Short anti-double-tap cooldown (ticks) between vanishes (now gated primarily by energy).
 pub const VANISH_COOLDOWN_TICKS: u16 = 18;
 
-/// Exhaustive move identifier table for the mirror BT3 kit + 2 asymmetric archetype kits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MoveId {
-    Rush1,
-    Rush2,
-    Rush3,
-    RushFinisher,
-    HeavySmash,
-    LiftStrike,
-    SweepKick,
-    AirPursuit,
-    AirRush1,
-    AirRush2,
-    AirSmashDown,
-    // Brawler signature techniques
-    EchoSlab,
-    ShockwaveSlam,
-    // Arcane Tactician signature techniques
-    GravityPullOrb,
-    RepulsorBlast,
-}
-
-impl MoveId {
-    /// Every defined move, for exhaustive invariant checks.
-    pub const ALL: [Self; 15] = [
-        Self::Rush1,
-        Self::Rush2,
-        Self::Rush3,
-        Self::RushFinisher,
-        Self::HeavySmash,
-        Self::LiftStrike,
-        Self::SweepKick,
-        Self::AirPursuit,
-        Self::AirRush1,
-        Self::AirRush2,
-        Self::AirSmashDown,
-        Self::EchoSlab,
-        Self::ShockwaveSlam,
-        Self::GravityPullOrb,
-        Self::RepulsorBlast,
-    ];
-
-    /// Returns a compact human-readable label for telemetry HUD rendering.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        move_spec(self).label
-    }
-
-    /// Only physical strikes can become a timed Perfect Hit; energy techniques cannot.
-    #[must_use]
-    pub const fn can_perfect_hit(self) -> bool {
-        move_spec(self).can_perfect_hit()
-    }
-}
-
 /// Core-driven displacement applied while executing a move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MoveMotion {
@@ -78,69 +35,33 @@ pub enum MoveMotion {
     Pursuit3D { speed: f32, stop_distance: f32 },
 }
 
-/// Whether a melee strike shatters an active front guard.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum GuardBreak {
-    Never,
-    WhenCharged,
-    Always,
+/// Local hitbox sphere offset forward and upward from the attacker's origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub forward: f32,
+    pub height: f32,
+    pub radius: f32,
 }
 
-/// Reaction profile applied to the defender upon an unblocked hit.
+/// Single effect occurring on a move's timeline.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum HitReaction {
-    LightFlinch {
-        stun_ticks: u16,
-        pushback_speed: f32,
-    },
-    HeavyKnockback {
-        stun_ticks: u16,
-        speed_xz: f32,
-        speed_y: f32,
-    },
-    Launch {
-        stun_ticks: u16,
-        speed_xz: f32,
-        speed_y: f32,
-    },
-    AirJuggle {
-        stun_ticks: u16,
-        speed_xz: f32,
-        speed_y: f32,
-    },
-    SweepKnockdown {
-        knockdown_ticks: u16,
-    },
-    MeteorSlam {
-        stun_ticks: u16,
-        speed_xz: f32,
-        speed_y: f32,
-    },
+pub enum Action {
+    Strike(Area, &'static Impact),
+    Shoot(&'static ProjectileSpec),
+    Trigger(Consequence),
 }
 
-/// Hitbox geometry and impact payload exclusive to melee/radial strikes.
+/// One action scheduled at a specific tick of a move.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MeleeStrike {
-    pub hitbox_forward: f32,
-    pub hitbox_height: f32,
-    pub hitbox_radius: f32,
-    pub base_damage: u16,
-    pub charged_damage: u16,
-    pub hitstop_ticks: u16,
-    pub charged_hitstop_ticks: u16,
-    pub blockstun_ticks: u16,
-    pub energy_gain_on_hit: u16,
-    pub can_perfect_hit: bool,
-    pub guard_break: GuardBreak,
-    pub reaction: HitReaction,
+pub struct TimedAction {
+    pub tick: u16,
+    pub action: Action,
 }
 
-/// Exhaustive move payload (non-melee moves cannot carry dead hitbox/damage fields).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum MovePayload {
-    Melee(MeleeStrike),
-    Projectile(ProjectileKind),
-    Movement,
+/// Shorthand constructor for static move timelines.
+#[must_use]
+pub const fn at(tick: u16, action: Action) -> TimedAction {
+    TimedAction { tick, action }
 }
 
 /// Required contact state for a cancel route to be legally taken.
@@ -183,6 +104,26 @@ pub struct TechniqueRoute {
     pub direction: Option<RelDir>,
     pub button: ButtonMask,
     pub move_id: MoveId,
+}
+
+/// Plain grounded technique binding (technique key + `button`).
+#[must_use]
+pub const fn on(button: ButtonMask, move_id: MoveId) -> TechniqueRoute {
+    TechniqueRoute {
+        direction: None,
+        button,
+        move_id,
+    }
+}
+
+/// Directional grounded technique binding (technique key + `direction` + `button`).
+#[must_use]
+pub const fn on_dir(direction: RelDir, button: ButtonMask, move_id: MoveId) -> TechniqueRoute {
+    TechniqueRoute {
+        direction: Some(direction),
+        button,
+        move_id,
+    }
 }
 
 /// Input matcher for starter and cancel routes, ordered by specificity.
@@ -245,183 +186,106 @@ impl CancelRoute {
     }
 }
 
-/// Validates a fighter's grounded technique table: unique triggers, directional routes before
-/// plain ones of the same button, valid energy costs for `max_energy`, and matching projectile credits.
-pub fn validate_technique_routes(
-    routes: &[TechniqueRoute],
-    max_energy: u16,
-) -> Result<(), &'static str> {
-    validate_technique_routes_with(routes, max_energy, move_spec, projectile_spec)
-}
-
-fn validate_technique_routes_with(
-    routes: &[TechniqueRoute],
-    max_energy: u16,
-    lookup_move: fn(MoveId) -> &'static MoveSpec,
-    lookup_projectile: fn(ProjectileKind) -> &'static ProjectileSpec,
-) -> Result<(), &'static str> {
-    for (i, a) in routes.iter().enumerate() {
-        let spec = lookup_move(a.move_id);
-        if spec.energy_cost < 1 || spec.energy_cost > max_energy {
-            return Err("technique energy cost out of range");
-        }
-        if let Some(kind) = spec.spawns_projectile()
-            && lookup_projectile(kind).move_id != a.move_id
-        {
-            return Err("thrown projectile does not report its technique");
-        }
-        for b in &routes[i + 1..] {
-            if a.button != b.button {
-                continue;
-            }
-            if a.direction.is_none() && b.direction.is_some() {
-                return Err("plain technique route precedes directional route of the same button");
-            }
-            if a.direction == b.direction {
-                return Err("duplicate technique trigger");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Validates that starter routes are ordered without shadowing or duplicate triggers.
-pub fn validate_starter_routes(routes: &[StarterRoute]) -> Result<(), &'static str> {
-    for (i, a) in routes.iter().enumerate() {
-        for b in &routes[i + 1..] {
-            if a.trigger.button() != b.trigger.button() {
-                continue;
-            }
-            if a.trigger.specificity() < b.trigger.specificity() {
-                return Err("lower-specificity starter route precedes higher-specificity route");
-            }
-            if a.trigger == b.trigger {
-                return Err("duplicate starter trigger");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Validates cancel route windows and prevents shadowing or duplicate overlapping triggers.
-pub fn validate_cancel_routes(
-    total_ticks: u16,
-    routes: &[CancelRoute],
-) -> Result<(), &'static str> {
-    for (i, a) in routes.iter().enumerate() {
-        if a.start_tick < 1 || a.start_tick > a.end_tick || a.end_tick > total_ticks {
-            return Err("cancel route window out of bounds");
-        }
-        for b in &routes[i + 1..] {
-            if a.trigger.button() != b.trigger.button() {
-                continue;
-            }
-            let overlaps = a.start_tick.max(b.start_tick) <= a.end_tick.min(b.end_tick);
-            if !overlaps {
-                continue;
-            }
-            if a.trigger.specificity() < b.trigger.specificity() {
-                return Err("lower-specificity cancel route precedes higher-specificity route");
-            }
-            if a.trigger == b.trigger {
-                return Err("duplicate cancel trigger on overlapping ticks");
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Immutable frame data, motion, payload, and default cancel routes for one move.
+/// Immutable frame data, motion, timed actions, and default cancel routes for one move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MoveSpec {
     pub label: &'static str,
-    pub startup_ticks: u16,
-    pub active_ticks: u16,
-    pub recovery_ticks: u16,
-    /// Bounded micro-homing active ONLY during `1..=startup_ticks`.
-    pub startup_homing_deg_per_tick: f32,
-    pub airborne_move: bool,
-    pub super_armor_startup: bool,
+    pub startup: u16,
+    pub active: u16,
+    pub recovery: u16,
     pub energy_cost: u16,
+    /// Bounded micro-homing active ONLY during `1..=startup`.
+    pub turn_per_tick: f32,
+    pub airborne: bool,
+    pub armored: bool,
+    pub can_perfect_hit: bool,
     pub motion: MoveMotion,
-    pub payload: MovePayload,
+    pub actions: &'static [TimedAction],
     pub cancel_routes: &'static [CancelRoute],
     pub technique_window: Option<CancelWindow>,
 }
 
 impl MoveSpec {
+    pub const DEFAULT: Self = Self {
+        label: "",
+        startup: 0,
+        active: 0,
+        recovery: 0,
+        energy_cost: 0,
+        turn_per_tick: 0.0,
+        airborne: false,
+        armored: false,
+        can_perfect_hit: false,
+        motion: MoveMotion::Stationary,
+        actions: &[],
+        cancel_routes: &[],
+        technique_window: None,
+    };
+
     #[must_use]
     pub const fn total_ticks(&self) -> u16 {
-        self.startup_ticks
-            .saturating_add(self.active_ticks)
-            .saturating_add(self.recovery_ticks)
+        self.startup
+            .saturating_add(self.active)
+            .saturating_add(self.recovery)
     }
 
     #[must_use]
     pub const fn is_startup(&self, tick: u16) -> bool {
-        tick >= 1 && tick <= self.startup_ticks
+        tick >= 1 && tick <= self.startup
     }
 
     #[must_use]
     pub const fn is_active(&self, tick: u16) -> bool {
-        self.active_ticks > 0
-            && tick > self.startup_ticks
-            && tick <= self.startup_ticks.saturating_add(self.active_ticks)
+        self.active > 0 && tick > self.startup && tick <= self.startup.saturating_add(self.active)
     }
 
     #[must_use]
     pub const fn is_recovery(&self, tick: u16) -> bool {
-        self.recovery_ticks > 0
-            && tick > self.startup_ticks.saturating_add(self.active_ticks)
+        self.recovery > 0
+            && tick > self.startup.saturating_add(self.active)
             && tick <= self.total_ticks()
     }
 
     #[must_use]
-    pub const fn melee(&self) -> Option<&MeleeStrike> {
-        match &self.payload {
-            MovePayload::Melee(strike) => Some(strike),
-            MovePayload::Projectile(_) | MovePayload::Movement => None,
-        }
+    pub fn has_strike(&self) -> bool {
+        self.actions
+            .iter()
+            .any(|timed| matches!(timed.action, Action::Strike(_, _)))
     }
 
     #[must_use]
-    pub const fn spawns_projectile(&self) -> Option<ProjectileKind> {
-        match self.payload {
-            MovePayload::Projectile(kind) => Some(kind),
-            MovePayload::Melee(_) | MovePayload::Movement => None,
-        }
+    pub fn has_shot(&self) -> bool {
+        self.actions
+            .iter()
+            .any(|timed| matches!(timed.action, Action::Shoot(_)))
     }
 
     #[must_use]
-    pub const fn can_perfect_hit(&self) -> bool {
-        match &self.payload {
-            MovePayload::Melee(strike) => strike.can_perfect_hit,
-            MovePayload::Projectile(_) | MovePayload::Movement => false,
+    pub fn first_strike_tick(&self) -> Option<u16> {
+        self.actions
+            .iter()
+            .find(|timed| matches!(timed.action, Action::Strike(_, _)))
+            .map(|timed| timed.tick)
+    }
+
+    /// Returns the live strike on `tick` with its 0-based index among the move's strikes.
+    /// A strike stays live from its tick until the next strike or the end of active frames.
+    #[must_use]
+    pub fn live_strike(&self, tick: u16) -> Option<(u8, Area, &'static Impact)> {
+        if !self.is_active(tick) {
+            return None;
         }
+        let mut strike_idx: u8 = 0;
+        let mut live = None;
+        for timed in self.actions {
+            if timed.tick > tick {
+                break;
+            }
+            if let Action::Strike(area, impact) = timed.action {
+                live = Some((strike_idx, area, impact));
+                strike_idx = strike_idx.saturating_add(1);
+            }
+        }
+        live
     }
 }
-
-/// Exhaustive compile-time lookup of static frame data for any [`MoveId`].
-#[must_use]
-pub const fn move_spec(id: MoveId) -> &'static MoveSpec {
-    match id {
-        MoveId::Rush1 => &common::RUSH1_SPEC,
-        MoveId::Rush2 => &common::RUSH2_SPEC,
-        MoveId::Rush3 => &common::RUSH3_SPEC,
-        MoveId::RushFinisher => &common::RUSH_FINISHER_SPEC,
-        MoveId::HeavySmash => &common::HEAVY_SMASH_SPEC,
-        MoveId::LiftStrike => &common::LIFT_STRIKE_SPEC,
-        MoveId::SweepKick => &common::SWEEP_KICK_SPEC,
-        MoveId::AirPursuit => &common::AIR_PURSUIT_SPEC,
-        MoveId::AirRush1 => &common::AIR_RUSH1_SPEC,
-        MoveId::AirRush2 => &common::AIR_RUSH2_SPEC,
-        MoveId::AirSmashDown => &common::AIR_SMASH_DOWN_SPEC,
-        MoveId::EchoSlab => &brawler::ECHO_SLAB_SPEC,
-        MoveId::ShockwaveSlam => &brawler::SHOCKWAVE_SLAM_SPEC,
-        MoveId::GravityPullOrb => &tactician::GRAVITY_PULL_ORB_SPEC,
-        MoveId::RepulsorBlast => &tactician::REPULSOR_BLAST_SPEC,
-    }
-}
-
-#[cfg(test)]
-mod tests;

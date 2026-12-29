@@ -1,46 +1,32 @@
-use super::common::{DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS, DEFAULT_STEP_STOP_DISTANCE};
-use super::{AiProfile, FighterSpec, FighterStats, PowerTier};
+use super::common::{COMMON_NORMALS, step};
+use super::{AiProfile, FighterSpec, FighterStats, Movement, PowerTier};
 use crate::casting::{BoostKeys, TickWindow};
 use crate::combat::HitstunKind;
+use crate::impact::{Consequence, Impact, Reaction};
 use crate::input_buffer::ButtonMask;
-use crate::moves::{
-    GuardBreak, HitReaction, MeleeStrike, MoveId, MoveMotion, MovePayload, MoveSpec, TechniqueRoute,
-};
-use crate::projectiles::{ECHO_DAMAGE, ProjectileKind, ProjectileReaction, ProjectileSpec};
+use crate::moves::{Action, Area, MoveId, MoveSpec, at, on};
+use crate::projectiles::{ProjectileShape, ProjectileSpec};
 
-const TECHNIQUES: [TechniqueRoute; 2] = [
-    TechniqueRoute {
-        direction: None,
-        button: ButtonMask::HEAVY,
-        move_id: MoveId::ShockwaveSlam,
-    },
-    TechniqueRoute {
-        direction: None,
-        button: ButtonMask::LIGHT,
-        move_id: MoveId::EchoSlab,
-    },
-];
+// Fighter card
 
-pub(super) const SPEC: FighterSpec = FighterSpec {
+pub const SPEC: FighterSpec = FighterSpec {
     label: "Brawler",
     stats: FighterStats {
         power: PowerTier::Standard,
-        max_hp: 1000,
-        damage_percent: 100,
-        speed_percent: 100,
-        max_energy: 1000,
-        starting_energy: 300,
-        energy_regen: 4,
+        ..FighterStats::DEFAULT
     },
-    homing_dash_speed_scale: 1.10,
-    sidestep_speed_scale: 1.00,
+    movement: Movement {
+        dash_percent: 110,
+        ..Movement::DEFAULT
+    },
     perfect_hit_charge: TickWindow { start: 20, end: 22 },
     boost_sequence: [BoostKeys::NEAR_B, BoostKeys::FAR_B],
-    ground_techniques: &TECHNIQUES,
-    ground_starters: &DEFAULT_GROUND_STARTERS,
-    air_starters: &DEFAULT_AIR_STARTERS,
-    combo_overrides: &[],
-    ai_profile: AiProfile {
+    normals: &COMMON_NORMALS,
+    techniques: &[
+        on(ButtonMask::HEAVY, MoveId::ShockwaveSlam),
+        on(ButtonMask::LIGHT, MoveId::EchoSlab),
+    ],
+    ai: AiProfile {
         preferred_distance: 1.8,
         aggression: 85,
         technique: 18,
@@ -49,70 +35,93 @@ pub(super) const SPEC: FighterSpec = FighterSpec {
     },
 };
 
-pub(crate) static ECHO_SLAB_SPEC: MoveSpec = MoveSpec {
-    label: "EchoSlab",
-    startup_ticks: 7,
-    active_ticks: 2,
-    recovery_ticks: 13,
-    startup_homing_deg_per_tick: 16.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    energy_cost: 200,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::EchoSlab),
-    cancel_routes: &[],
-    technique_window: None,
-};
+// Techniques
 
 pub(crate) static SHOCKWAVE_SLAM_SPEC: MoveSpec = MoveSpec {
     label: "ShockwaveSlam",
-    startup_ticks: 12,
-    active_ticks: 5,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: false,
-    super_armor_startup: true,
+    startup: 12,
+    active: 5,
+    recovery: 18,
     energy_cost: 280,
-    motion: MoveMotion::StartupStep {
-        speed: 3.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.0,
-        hitbox_height: 0.90,
-        hitbox_radius: 2.60,
-        base_damage: 135,
-        charged_damage: 135,
-        hitstop_ticks: 13,
-        charged_hitstop_ticks: 13,
-        blockstun_ticks: 16,
-        energy_gain_on_hit: 0,
-        can_perfect_hit: false,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::Launch {
-            stun_ticks: 38,
-            speed_xz: 5.5,
-            speed_y: 9.5,
-        },
-    }),
-    cancel_routes: &[],
-    technique_window: None,
+    turn_per_tick: 10.0,
+    armored: true,
+    motion: step(3.0),
+    actions: &[at(
+        13,
+        Action::Strike(
+            Area {
+                forward: 0.0,
+                height: 0.90,
+                radius: 2.60,
+            },
+            &SHOCKWAVE_SLAM_IMPACT,
+        ),
+    )],
+    ..MoveSpec::DEFAULT
 };
 
-pub(crate) const ECHO_SLAB_PROJECTILE: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::EchoSlab,
+pub(crate) static ECHO_SLAB_SPEC: MoveSpec = MoveSpec {
+    label: "EchoSlab",
+    startup: 7,
+    active: 2,
+    recovery: 13,
+    energy_cost: 200,
+    turn_per_tick: 16.0,
+    actions: &[at(8, Action::Shoot(&ECHO_SLAB_PROJECTILE))],
+    ..MoveSpec::DEFAULT
+};
+
+// Pieces
+
+const SHOCKWAVE_SLAM_IMPACT: Impact = Impact {
+    damage: 135,
+    hitstop: 13,
+    blockstun: 16,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Launched,
+        ticks: 38,
+        push: 5.5,
+        lift: 9.5,
+    },
+    ..Impact::DEFAULT
+};
+
+pub(crate) static ECHO_SLAB_PROJECTILE: ProjectileSpec = ProjectileSpec {
+    shape: ProjectileShape::Slab,
     speed: 20.0,
     homing_deg_per_tick: 0.0,
     radius: 0.50,
     lifetime_ticks: 45,
+    on_hit: &ECHO_SLAB_IMPACT,
+};
+
+const ECHO_SLAB_IMPACT: Impact = Impact {
     damage: 50,
-    hitstop_ticks: 7,
-    blockstun_ticks: 12,
-    reaction: ProjectileReaction {
+    hitstop: 7,
+    blockstun: 12,
+    reaction: Reaction::Stun {
         kind: HitstunKind::Light,
-        stun_ticks: 18,
-        speed_away: 1.5,
-        speed_y: 0.0,
+        ticks: 18,
+        push: 1.5,
+        lift: 0.0,
     },
-    planted_echo_damage: Some(ECHO_DAMAGE),
+    then: &[Consequence::Plant {
+        after: 12,
+        impact: &ECHO_DETONATION,
+    }],
+    ..Impact::DEFAULT
+};
+
+pub(crate) static ECHO_DETONATION: Impact = Impact {
+    damage: 60,
+    block_damage: 12,
+    hitstop: 6,
+    blockstun: 12,
+    reaction: Reaction::Stun {
+        kind: HitstunKind::Light,
+        ticks: 20,
+        push: 0.0,
+        lift: 2.5,
+    },
+    ..Impact::DEFAULT
 };

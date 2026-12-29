@@ -1,22 +1,17 @@
-//! Melee collisions and what they do to both fighters.
+//! Melee hit detection and clash handling.
 
 use glam::{Vec2, Vec3};
 
+use super::impact::{ContactOutcome, Delivery, ImpactContact, PerfectUpgrade, resolve_impact};
 use super::movement::clamp_fighter_to_arena;
-use super::vanish::try_just_frame_vanish;
 use crate::combat::{
-    ActionState, AttackContact, CombatEvent, CombatEvents, HitstunKind,
-    sphere_hits_vertical_capsule,
+    ActionState, AttackContact, CombatEvent, CombatEvents, sphere_hits_vertical_capsule,
 };
 use crate::config::{FighterPhysicsConfig, SimConfig};
-use crate::economy::{
-    BLOCK_ENERGY_GAIN, PERFECT_HIT_DAMAGE, PERFECT_HIT_ENERGY_REFUND, PERFECT_HIT_HITSTOP_TICKS,
-    perfect_hit_window, timed_perfect_damage,
-};
-use crate::effects::EffectId;
+use crate::economy::perfect_hit_window;
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
-use crate::moves::{GuardBreak, HitReaction, move_spec};
+use crate::moves::move_spec;
 
 const CLASH_HITSTOP_TICKS: u16 = 12;
 const CLASH_PUSHBACK_METERS: f32 = 0.45;
@@ -29,12 +24,12 @@ pub(super) fn resolve_combat_collisions(
     cfg: &SimConfig,
     events: &mut CombatEvents,
 ) {
-    let p1_hits_p2 = check_attack_connects(p1, p2, &cfg.fighter);
-    let p2_hits_p1 = check_attack_connects(p2, p1, &cfg.fighter);
+    let p1_strike = check_attack_connects(p1, p2, &cfg.fighter);
+    let p2_strike = check_attack_connects(p2, p1, &cfg.fighter);
 
-    if p1_hits_p2 && p2_hits_p1 {
-        mark_attack_contact(p1, AttackContact::HitConfirmed);
-        mark_attack_contact(p2, AttackContact::HitConfirmed);
+    if let (Some(p1_idx), Some(p2_idx)) = (p1_strike, p2_strike) {
+        record_strike_contact(p1, p1_idx, AttackContact::HitConfirmed);
+        record_strike_contact(p2, p2_idx, AttackContact::HitConfirmed);
         p1.hitstop_ticks = CLASH_HITSTOP_TICKS;
         p2.hitstop_ticks = CLASH_HITSTOP_TICKS;
 
@@ -51,32 +46,53 @@ pub(super) fn resolve_combat_collisions(
         return;
     }
 
-    if p1_hits_p2 {
-        apply_single_attack(FighterSlot::P1, p1, p2, current_tick, cfg, events);
+    if let Some(strike_idx) = p1_strike {
+        apply_single_attack(
+            FighterSlot::P1,
+            p1,
+            p2,
+            strike_idx,
+            current_tick,
+            cfg,
+            events,
+        );
     }
-    if p2_hits_p1 {
-        apply_single_attack(FighterSlot::P2, p2, p1, current_tick, cfg, events);
+    if let Some(strike_idx) = p2_strike {
+        apply_single_attack(
+            FighterSlot::P2,
+            p2,
+            p1,
+            strike_idx,
+            current_tick,
+            cfg,
+            events,
+        );
     }
+}
+
+const fn is_strike_spent(strikes_spent: u8, strike_idx: u8) -> bool {
+    strike_idx < 8 && (strikes_spent & (1_u8 << strike_idx)) != 0
 }
 
 fn check_attack_connects(
     attacker: &FighterState,
     defender: &FighterState,
     cfg: &FighterPhysicsConfig,
-) -> bool {
+) -> Option<u8> {
     let ActionState::Attacking {
-        contact: AttackContact::Whiffed,
+        move_id,
+        tick,
+        strikes_spent,
         ..
     } = attacker.action
     else {
-        return false;
+        return None;
     };
-    if defender.is_invulnerable() {
-        return false;
+    let (strike_idx, _, _) = move_spec(move_id).live_strike(tick)?;
+    if is_strike_spent(strikes_spent, strike_idx) || defender.is_invulnerable() {
+        return None;
     }
-    let Some(hitbox) = attacker.active_hitbox() else {
-        return false;
-    };
+    let hitbox = attacker.active_hitbox()?;
     sphere_hits_vertical_capsule(
         hitbox.center,
         hitbox.radius,
@@ -84,6 +100,7 @@ fn check_attack_connects(
         cfg.pushbox_radius,
         cfg.pushbox_height,
     )
+    .then_some(strike_idx)
 }
 
 /// Guard only covers hits coming from the front; everything behind the fighter gets through.
@@ -96,9 +113,27 @@ pub(super) fn faces_attacker(defender: &FighterState, attacker_pos: Vec3) -> boo
     to_attacker.dot(defender.facing) > FRONT_GUARD_DOT_THRESHOLD
 }
 
-fn mark_attack_contact(fighter: &mut FighterState, new_contact: AttackContact) {
-    if let ActionState::Attacking { contact, .. } = &mut fighter.action {
-        *contact = new_contact;
+const fn contact_rank(contact: AttackContact) -> u8 {
+    match contact {
+        AttackContact::Whiffed => 0,
+        AttackContact::Blocked => 1,
+        AttackContact::HitConfirmed => 2,
+    }
+}
+
+fn record_strike_contact(fighter: &mut FighterState, strike_idx: u8, new_contact: AttackContact) {
+    if let ActionState::Attacking {
+        contact,
+        strikes_spent,
+        ..
+    } = &mut fighter.action
+    {
+        if strike_idx < 8 {
+            *strikes_spent |= 1_u8 << strike_idx;
+        }
+        if contact_rank(new_contact) > contact_rank(*contact) {
+            *contact = new_contact;
+        }
     }
 }
 
@@ -106,6 +141,7 @@ fn apply_single_attack(
     attacker_slot: FighterSlot,
     attacker: &mut FighterState,
     defender: &mut FighterState,
+    strike_idx: u8,
     current_tick: u32,
     cfg: &SimConfig,
     events: &mut CombatEvents,
@@ -122,181 +158,51 @@ fn apply_single_attack(
     else {
         return;
     };
-    let timed_perfect = move_id.can_perfect_hit()
-        && perfect_timing.hits_window(tick, perfect_hit_window(attacker.perfect_stacks));
-    let perfect_hit = charged_perfect || timed_perfect;
-    let defender_slot = attacker_slot.opponent();
+    let spec = move_spec(move_id);
+    let Some((live_idx, _, strike_impact)) = spec.live_strike(tick) else {
+        return;
+    };
+    debug_assert_eq!(live_idx, strike_idx);
+    let impact = if charged {
+        strike_impact.when_charged.unwrap_or(strike_impact)
+    } else {
+        strike_impact
+    };
+    let perfect = if charged_perfect && strike_idx == 0 {
+        PerfectUpgrade::Charged
+    } else if spec.can_perfect_hit
+        && strike_idx == 0
+        && perfect_timing.hits_window(tick, perfect_hit_window(attacker.perfect_stacks))
+    {
+        PerfectUpgrade::Timed
+    } else {
+        PerfectUpgrade::None
+    };
 
-    // 1. Just-Frame Z-Counter Vanish check (energy-gated).
-    if try_just_frame_vanish(
-        defender_slot,
+    let outcome = resolve_impact(
+        ImpactContact {
+            delivery: Delivery::Body,
+            attacker_slot,
+            move_id: Some(move_id),
+            impact,
+            power,
+            outgoing_damage_percent: attacker.outgoing_damage_percent(),
+            prescaled_damage: None,
+            perfect,
+        },
+        attacker,
         defender,
-        attacker.position,
-        attacker.facing,
         current_tick,
         cfg,
         events,
-    ) {
-        return;
-    }
-
-    let spec = move_spec(move_id);
-    let Some(strike) = spec.melee() else {
-        return;
-    };
-    let breaks_guard = match strike.guard_break {
-        GuardBreak::Never => false,
-        GuardBreak::WhenCharged => charged,
-        GuardBreak::Always => true,
-    };
-    let normal_damage = if charged {
-        strike.charged_damage
-    } else {
-        power.scale_damage(strike.base_damage)
-    };
-    let base_damage = if charged_perfect {
-        PERFECT_HIT_DAMAGE
-    } else if timed_perfect {
-        timed_perfect_damage(normal_damage)
-    } else {
-        normal_damage
-    };
-    let damage = defender.incoming_damage(attacker.outgoing_damage(base_damage));
-
-    // 2. Super-armor startup absorption (e.g., Brawler ShockwaveSlam).
-    if let ActionState::Attacking {
-        move_id: def_move,
-        tick: def_tick,
-        ..
-    } = defender.action
-    {
-        let def_spec = move_spec(def_move);
-        if def_spec.super_armor_startup && def_spec.is_startup(def_tick) && !breaks_guard {
-            let armor_damage = damage / 2;
-            mark_attack_contact(attacker, AttackContact::HitConfirmed);
-            defender.hp = defender.hp.saturating_sub(armor_damage);
-            attacker.hitstop_ticks = 4;
-            events.push(CombatEvent::HitLanded {
-                attacker: attacker_slot,
-                defender: defender_slot,
-                move_id,
-                damage: armor_damage,
-                guard_broken: false,
-            });
-            return;
+    );
+    match outcome {
+        ContactOutcome::Armored | ContactOutcome::Hit => {
+            record_strike_contact(attacker, strike_idx, AttackContact::HitConfirmed);
         }
-    }
-
-    let hitstop = if perfect_hit {
-        PERFECT_HIT_HITSTOP_TICKS
-    } else if charged {
-        strike.charged_hitstop_ticks
-    } else {
-        strike.hitstop_ticks
-    };
-
-    // 3. Front Guard check (charged HeavySmash / Perfect Hit breaks guard; back hits bypass).
-    let is_guarding = matches!(defender.action, ActionState::Guarding { .. });
-    let is_front = faces_attacker(defender, attacker.position);
-
-    if is_guarding && is_front && !breaks_guard {
-        mark_attack_contact(attacker, AttackContact::Blocked);
-        defender.action = ActionState::Guarding {
-            blockstun_ticks: strike.blockstun_ticks,
-        };
-        // A blocked hit never becomes a perfect hit, so it keeps the move's ordinary hitstop.
-        attacker.hitstop_ticks = strike.hitstop_ticks;
-        defender.hitstop_ticks = strike.hitstop_ticks;
-        defender.gain_energy(BLOCK_ENERGY_GAIN);
-        events.push(CombatEvent::AttackBlocked {
-            attacker: attacker_slot,
-            defender: defender_slot,
-            move_id,
-        });
-        return;
-    }
-
-    // 4. Unblocked hit (or Perfect Hit / Guard Break).
-    mark_attack_contact(attacker, AttackContact::HitConfirmed);
-    defender.hp = defender.hp.saturating_sub(damage);
-    attacker.hitstop_ticks = hitstop;
-    defender.hitstop_ticks = hitstop;
-
-    attacker.gain_energy(strike.energy_gain_on_hit);
-
-    if perfect_hit {
-        attacker.apply_effect(EffectId::Momentum);
-        attacker.perfect_stacks = attacker.perfect_stacks.saturating_add(1);
-        attacker.energy = attacker
-            .energy
-            .saturating_add(PERFECT_HIT_ENERGY_REFUND)
-            .min(attacker.stats().max_energy);
-    }
-
-    let push_dir = resolve_lock_on_xz(attacker.position, defender.position, attacker.facing);
-    defender.action = match strike.reaction {
-        HitReaction::LightFlinch {
-            stun_ticks,
-            pushback_speed,
-        } => ActionState::Hitstun {
-            kind: HitstunKind::Light,
-            ticks_left: stun_ticks,
-            velocity: Vec3::new(
-                push_dir.x * pushback_speed,
-                0.0,
-                push_dir.y * pushback_speed,
-            ),
-        },
-        HitReaction::HeavyKnockback {
-            stun_ticks,
-            speed_xz,
-            speed_y,
-        } => ActionState::Hitstun {
-            kind: HitstunKind::HeavyKnockback,
-            ticks_left: stun_ticks,
-            velocity: Vec3::new(push_dir.x * speed_xz, speed_y, push_dir.y * speed_xz),
-        },
-        HitReaction::Launch {
-            stun_ticks,
-            speed_xz,
-            speed_y,
+        ContactOutcome::Blocked => {
+            record_strike_contact(attacker, strike_idx, AttackContact::Blocked);
         }
-        | HitReaction::AirJuggle {
-            stun_ticks,
-            speed_xz,
-            speed_y,
-        } => ActionState::Hitstun {
-            kind: HitstunKind::Launched,
-            ticks_left: stun_ticks,
-            velocity: Vec3::new(push_dir.x * speed_xz, speed_y, push_dir.y * speed_xz),
-        },
-        HitReaction::SweepKnockdown { knockdown_ticks } => ActionState::Knockdown {
-            ticks_left: knockdown_ticks,
-        },
-        HitReaction::MeteorSlam {
-            stun_ticks,
-            speed_xz,
-            speed_y,
-        } => ActionState::Hitstun {
-            kind: HitstunKind::MeteorSlam,
-            ticks_left: stun_ticks,
-            velocity: Vec3::new(push_dir.x * speed_xz, speed_y, push_dir.y * speed_xz),
-        },
-    };
-
-    if perfect_hit {
-        events.push(CombatEvent::PerfectHit {
-            attacker: attacker_slot,
-            defender: defender_slot,
-            damage,
-        });
-    } else {
-        events.push(CombatEvent::HitLanded {
-            attacker: attacker_slot,
-            defender: defender_slot,
-            move_id,
-            damage,
-            guard_broken: is_guarding && (breaks_guard || !is_front),
-        });
+        ContactOutcome::Ignored | ContactOutcome::Vanished => {}
     }
 }
