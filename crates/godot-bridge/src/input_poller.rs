@@ -1,9 +1,10 @@
-use combat_core::{DualInputFrame, LockOnMoveInput, PlayerInputFrame};
+use combat_core::{DualInputFrame, FighterArchetype, LockOnMoveInput, PlayerInputFrame};
 use godot::classes::Input;
 use godot::global::{JoyAxis, JoyButton, Key, MouseButton};
 use godot::prelude::*;
 
 const JOY_DEADZONE: f32 = 0.20;
+const TRIGGER_THRESHOLD: f32 = 0.35;
 
 /// Runtime mode for Player 2 (keeps full P2 controls wired in parallel with dummy testing).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -35,6 +36,57 @@ impl P2ControlMode {
     }
 }
 
+/// Pre-Stage 2 matchup selector toggled via `F3` so both asymmetric kits can be tested on P1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MatchupPreset {
+    #[default]
+    BrawlerVsZoner,
+    ZonerVsBrawler,
+    BrawlerMirror,
+    ZonerMirror,
+}
+
+impl MatchupPreset {
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::BrawlerVsZoner => Self::ZonerVsBrawler,
+            Self::ZonerVsBrawler => Self::BrawlerMirror,
+            Self::BrawlerMirror => Self::ZonerMirror,
+            Self::ZonerMirror => Self::BrawlerVsZoner,
+        }
+    }
+
+    #[must_use]
+    pub const fn archetypes(self) -> (FighterArchetype, FighterArchetype) {
+        match self {
+            Self::BrawlerVsZoner => (
+                FighterArchetype::VesselBrawler,
+                FighterArchetype::ArcaneZoner,
+            ),
+            Self::ZonerVsBrawler => (
+                FighterArchetype::ArcaneZoner,
+                FighterArchetype::VesselBrawler,
+            ),
+            Self::BrawlerMirror => (
+                FighterArchetype::VesselBrawler,
+                FighterArchetype::VesselBrawler,
+            ),
+            Self::ZonerMirror => (FighterArchetype::ArcaneZoner, FighterArchetype::ArcaneZoner),
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::BrawlerVsZoner => "Brawler vs Tactician",
+            Self::ZonerVsBrawler => "Tactician vs Brawler",
+            Self::BrawlerMirror => "Brawler Mirror",
+            Self::ZonerMirror => "Tactician Mirror",
+        }
+    }
+}
+
 /// Lab/oscilloscope debug actions polled outside fighter combat inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DebugCommands {
@@ -42,6 +94,7 @@ pub struct DebugCommands {
     pub toggle_pause_just_pressed: bool,
     pub step_one_tick_just_pressed: bool,
     pub cycle_p2_mode_just_pressed: bool,
+    pub cycle_matchup_just_pressed: bool,
 }
 
 /// Complete per-tick polled input snapshot for both fighters and lab controls.
@@ -58,6 +111,7 @@ struct ButtonSnapshot {
     light: bool,
     heavy: bool,
     guard: bool,
+    charge: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,6 +120,7 @@ struct DebugButtonSnapshot {
     pause: bool,
     step: bool,
     cycle_p2: bool,
+    cycle_matchup: bool,
 }
 
 /// Strongly-typed input poller (zero stringly-typed Godot InputMap actions).
@@ -97,6 +152,9 @@ impl InputPoller {
             guard: input.is_physical_key_pressed(Key::L)
                 || input.is_physical_key_pressed(Key::E)
                 || input.is_joy_button_pressed(0, JoyButton::LEFT_SHOULDER),
+            charge: input.is_physical_key_pressed(Key::Q)
+                || input.is_physical_key_pressed(Key::C)
+                || input.get_joy_axis(0, JoyAxis::TRIGGER_LEFT) > TRIGGER_THRESHOLD,
         };
 
         let p2_move = poll_p2_movement(&input);
@@ -117,6 +175,9 @@ impl InputPoller {
             guard: input.is_physical_key_pressed(Key::KEY_9)
                 || input.is_physical_key_pressed(Key::KP_3)
                 || input.is_joy_button_pressed(1, JoyButton::LEFT_SHOULDER),
+            charge: input.is_physical_key_pressed(Key::KEY_0)
+                || input.is_physical_key_pressed(Key::KP_4)
+                || input.get_joy_axis(1, JoyAxis::TRIGGER_LEFT) > TRIGGER_THRESHOLD,
         };
 
         let debug_now = DebugButtonSnapshot {
@@ -124,6 +185,7 @@ impl InputPoller {
             pause: input.is_physical_key_pressed(Key::F1),
             step: input.is_physical_key_pressed(Key::PERIOD),
             cycle_p2: input.is_physical_key_pressed(Key::F2),
+            cycle_matchup: input.is_physical_key_pressed(Key::F3),
         };
 
         let frame = PolledFrame {
@@ -136,6 +198,8 @@ impl InputPoller {
                 toggle_pause_just_pressed: debug_now.pause && !self.prev_debug.pause,
                 step_one_tick_just_pressed: debug_now.step && !self.prev_debug.step,
                 cycle_p2_mode_just_pressed: debug_now.cycle_p2 && !self.prev_debug.cycle_p2,
+                cycle_matchup_just_pressed: debug_now.cycle_matchup
+                    && !self.prev_debug.cycle_matchup,
             },
         };
 
@@ -160,6 +224,7 @@ const fn build_player_frame(
         heavy_down: now.heavy,
         guard_just_pressed: now.guard && !prev.guard,
         guard_down: now.guard,
+        charge_down: now.charge,
     }
 }
 

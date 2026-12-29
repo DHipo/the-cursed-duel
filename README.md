@@ -17,19 +17,19 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
 1. **Stage 1.1 — Grounded 3D Arena & Lock-On Camera (Greybox)** ✅
    Lock-on movement, orbital strafe, single-button BT3 dash/sidestep, jump/air drift, symmetric pushboxes, circular arena clamping, wall-aware over-the-shoulder camera, and procedural greybox visuals.
 2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)** ✅
-   16-tick input ring buffer (frozen during hitstop), Rush/Smash/Air branching cancel DAG (`Rush1→2→3→Finisher`, hold-chargeable `HeavySmash`, `LiftStrike→AirPursuit→AirRush/AirSmashDown`, `SweepKick`), front guard vs back-attack bypass, guard-breaking charged heavies, Just-Frame/stun-cancel Vanish with cooldown, symmetric Clash, 3D hitbox spheres, P2 Training Dummy modes (`F2`), and 60-tick color-coded Frame Meter.
-3. **Stage 1.3 — Energy System & 2 Asymmetric Kits** *(next)*
-   Resource economy, special techniques, and timing-based critical strikes.
-4. **Stage 2+ — Character Select, Start Menu, Audio, AI & Polish**
+   16-tick input ring buffer (frozen during hitstop), Rush/Smash/Air branching cancel DAG, front guard vs cross-up bypass, guard-breaking charged heavies, Just-Frame/stun-cancel Vanish, symmetric Clash, 3D hitbox spheres, P2 Training Dummy modes (`F2`), and 60-tick Frame Meter.
+3. **Stage 1.3 — Energy Economy, Critical Flash & 2 Asymmetric Kits** ✅
+   Active Energy (`CE`) charging (`0..1000`), energy-gated Vanish, BT3 `Charge + Light/Heavy` signature techniques cancellable from Rush strings, Just-Frame **Critical Flash** triggering **Awakened Zone** (`-20%` costs / `+25%` gains), **Wall Slam** knockbacks, mid-air opposing projectile clash, and 2 distinct white-label kits (`Vessel Brawler` vs `Arcane Tactician`, cycled with `F3`).
+4. **Stage 2+ — Character Select, Start Menu, Art/Audio, AI & Polish** *(next)*
 
-### Stage 1.2 Controls
+### Stage 1.3 Controls
 
-| Actor | Move (Lock-On) | Jump | Dash / Step | Light | Heavy (tap / hold) | Guard / Vanish |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` |
-| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` |
+| Actor | Move | Jump | Dash/Step | Light | Heavy (tap / hold) | Guard/Vanish | Charge CE (+Tech1/2) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` | Hold `Q`/`C`/`LT` (`+J`/`+K`) |
+| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` | Hold `0`/`Num4`/`LT` (`+7`/`+8`) |
 
-Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` cycle P2 (`Dummy: Stand` / `Dummy: Auto-Guard` / `Manual 2P`) · `R` reset arena.
+Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` P2 mode · `F3` swap matchup kits · `R` reset arena.
 
 ## Local Setup
 
