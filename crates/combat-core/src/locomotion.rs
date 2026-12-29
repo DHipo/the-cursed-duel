@@ -1,8 +1,11 @@
 use glam::{Vec2, Vec3};
 
 use crate::DT_SECONDS;
+use crate::combat::{ActionState, ActiveHitbox};
 use crate::config::FighterPhysicsConfig;
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
+use crate::input_buffer::InputBuffer;
+use crate::moves::{DEFAULT_MAX_HP, move_spec};
 
 /// Horizontal distance below which the previous lock-on vector is preserved to prevent flips.
 pub const LOCK_ON_DEADZONE: f32 = 0.05;
@@ -28,14 +31,18 @@ pub enum LocomotionState {
     Airborne { velocity_xz: Vec2, velocity_y: f32 },
 }
 
-/// Kinematic state for one combatant in the grounded 3D arena.
+/// Complete deterministic state for one combatant in the grounded 3D arena.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FighterState {
     pub position: Vec3,
     /// Unit horizontal forward direction `(x, z)` facing the opponent.
     pub facing: Vec2,
     pub velocity: Vec3,
-    pub locomotion: LocomotionState,
+    pub action: ActionState,
+    pub hp: u16,
+    pub hitstop_ticks: u16,
+    pub vanish_cooldown_ticks: u16,
+    pub input_buffer: InputBuffer,
 }
 
 impl FighterState {
@@ -45,8 +52,52 @@ impl FighterState {
             position,
             facing,
             velocity: Vec3::ZERO,
-            locomotion: LocomotionState::GroundedFree,
+            action: ActionState::Locomotion(LocomotionState::GroundedFree),
+            hp: DEFAULT_MAX_HP,
+            hitstop_ticks: 0,
+            vanish_cooldown_ticks: 0,
+            input_buffer: InputBuffer::new(),
         }
+    }
+
+    /// Convenience accessor returning `Some(loco)` when not committed to a combat action.
+    #[must_use]
+    pub const fn locomotion(&self) -> Option<LocomotionState> {
+        self.action.as_locomotion()
+    }
+
+    /// Returns the world-space active hitbox sphere when the current move is in active frames.
+    #[must_use]
+    pub fn active_hitbox(&self) -> Option<ActiveHitbox> {
+        let ActionState::Attacking { move_id, tick, .. } = self.action else {
+            return None;
+        };
+        let spec = move_spec(move_id);
+        if !spec.is_active(tick) || spec.hitbox_radius <= 0.0 {
+            return None;
+        }
+        let fwd = self.facing.normalize_or(DEFAULT_FALLBACK_FORWARD);
+        let center = Vec3::new(
+            self.position.x + fwd.x * spec.hitbox_forward,
+            self.position.y + spec.hitbox_height,
+            self.position.z + fwd.y * spec.hitbox_forward,
+        );
+        Some(ActiveHitbox {
+            center,
+            radius: spec.hitbox_radius,
+        })
+    }
+
+    /// Returns `true` while the fighter cannot be struck by incoming hitboxes.
+    #[must_use]
+    pub const fn is_invulnerable(&self) -> bool {
+        self.action.is_invulnerable()
+    }
+
+    /// Remaining committed ticks before returning to neutral control.
+    #[must_use]
+    pub const fn busy_ticks_remaining(&self) -> u16 {
+        self.action.busy_ticks_remaining()
     }
 }
 
@@ -69,9 +120,10 @@ pub const fn right_from_forward_xz(forward_xz: Vec2) -> Vec2 {
     Vec2::new(-forward_xz.y, forward_xz.x)
 }
 
-/// Advances one combatant by a single fixed 60 Hz tick using a frozen opponent position snapshot.
-pub fn advance_fighter(
+/// Advances a fighter currently inside `ActionState::Locomotion(loco)` by one fixed 60 Hz tick.
+pub(crate) fn advance_locomotion_state(
     fighter: &mut FighterState,
+    loco: LocomotionState,
     opponent_snapshot_pos: Vec3,
     input: PlayerInputFrame,
     cfg: &FighterPhysicsConfig,
@@ -81,24 +133,21 @@ pub fn advance_fighter(
     let right_xz = right_from_forward_xz(fwd_xz);
     fighter.facing = fwd_xz;
 
-    match fighter.locomotion {
+    let next_loco = match loco {
         LocomotionState::GroundedFree => {
             if input.dash_just_pressed {
-                fighter.locomotion = select_dash_or_step(move_in, cfg);
+                let initial = select_dash_or_step(move_in, cfg);
                 advance_non_free_state(
                     fighter,
+                    initial,
                     opponent_snapshot_pos,
                     fwd_xz,
                     right_xz,
                     move_in,
                     cfg,
-                );
+                )
             } else if input.jump_just_pressed {
                 let initial_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, cfg);
-                fighter.locomotion = LocomotionState::Airborne {
-                    velocity_xz: initial_xz,
-                    velocity_y: cfg.jump_impulse,
-                };
                 step_airborne(
                     fighter,
                     initial_xz,
@@ -107,29 +156,28 @@ pub fn advance_fighter(
                     right_xz,
                     move_in,
                     cfg,
-                );
+                )
             } else {
                 let vel_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, cfg);
                 fighter.position.x += vel_xz.x * DT_SECONDS;
                 fighter.position.z += vel_xz.y * DT_SECONDS;
                 fighter.position.y = 0.0;
                 fighter.velocity = Vec3::new(vel_xz.x, 0.0, vel_xz.y);
+                LocomotionState::GroundedFree
             }
         }
-        LocomotionState::Sidestep { .. }
-        | LocomotionState::HomingDash { .. }
-        | LocomotionState::DashRecovery { .. }
-        | LocomotionState::Airborne { .. } => {
-            advance_non_free_state(
-                fighter,
-                opponent_snapshot_pos,
-                fwd_xz,
-                right_xz,
-                move_in,
-                cfg,
-            );
-        }
-    }
+        other => advance_non_free_state(
+            fighter,
+            other,
+            opponent_snapshot_pos,
+            fwd_xz,
+            right_xz,
+            move_in,
+            cfg,
+        ),
+    };
+
+    fighter.action = ActionState::Locomotion(next_loco);
 }
 
 fn select_dash_or_step(move_in: LockOnMoveInput, cfg: &FighterPhysicsConfig) -> LocomotionState {
@@ -173,14 +221,15 @@ fn compute_walk_velocity(
 
 fn advance_non_free_state(
     fighter: &mut FighterState,
+    loco: LocomotionState,
     opponent_snapshot_pos: Vec3,
     fwd_xz: Vec2,
     right_xz: Vec2,
     move_in: LockOnMoveInput,
     cfg: &FighterPhysicsConfig,
-) {
-    match fighter.locomotion {
-        LocomotionState::GroundedFree => {}
+) -> LocomotionState {
+    match loco {
+        LocomotionState::GroundedFree => LocomotionState::GroundedFree,
         LocomotionState::Sidestep { dir, ticks_left } => {
             let dir_vec = match dir {
                 StepDirection::Left => -right_xz,
@@ -192,7 +241,7 @@ fn advance_non_free_state(
             fighter.position.z += vel_xz.y * DT_SECONDS;
             fighter.position.y = 0.0;
             fighter.velocity = Vec3::new(vel_xz.x, 0.0, vel_xz.y);
-            fighter.locomotion = if ticks_left <= 1 {
+            if ticks_left <= 1 {
                 LocomotionState::DashRecovery {
                     ticks_left: cfg.sidestep_recovery_ticks,
                 }
@@ -201,7 +250,7 @@ fn advance_non_free_state(
                     dir,
                     ticks_left: ticks_left - 1,
                 }
-            };
+            }
         }
         LocomotionState::HomingDash { ticks_left } => {
             let dist_xz = Vec2::new(
@@ -212,10 +261,9 @@ fn advance_non_free_state(
             if dist_xz <= cfg.homing_dash_stop_distance {
                 fighter.position.y = 0.0;
                 fighter.velocity = Vec3::ZERO;
-                fighter.locomotion = LocomotionState::DashRecovery {
+                return LocomotionState::DashRecovery {
                     ticks_left: cfg.dash_recovery_ticks,
                 };
-                return;
             }
 
             let raw_step = cfg.homing_dash_speed * DT_SECONDS;
@@ -232,42 +280,39 @@ fn advance_non_free_state(
                 opponent_snapshot_pos.z - fighter.position.z,
             )
             .length();
-            fighter.locomotion =
-                if new_dist_xz <= cfg.homing_dash_stop_distance + 1e-4 || ticks_left <= 1 {
-                    LocomotionState::DashRecovery {
-                        ticks_left: cfg.dash_recovery_ticks,
-                    }
-                } else {
-                    LocomotionState::HomingDash {
-                        ticks_left: ticks_left - 1,
-                    }
-                };
+            if new_dist_xz <= cfg.homing_dash_stop_distance + 1e-4 || ticks_left <= 1 {
+                LocomotionState::DashRecovery {
+                    ticks_left: cfg.dash_recovery_ticks,
+                }
+            } else {
+                LocomotionState::HomingDash {
+                    ticks_left: ticks_left - 1,
+                }
+            }
         }
         LocomotionState::DashRecovery { ticks_left } => {
             fighter.position.y = 0.0;
             fighter.velocity = Vec3::ZERO;
-            fighter.locomotion = if ticks_left <= 1 {
+            if ticks_left <= 1 {
                 LocomotionState::GroundedFree
             } else {
                 LocomotionState::DashRecovery {
                     ticks_left: ticks_left - 1,
                 }
-            };
+            }
         }
         LocomotionState::Airborne {
             velocity_xz,
             velocity_y,
-        } => {
-            step_airborne(
-                fighter,
-                velocity_xz,
-                velocity_y,
-                fwd_xz,
-                right_xz,
-                move_in,
-                cfg,
-            );
-        }
+        } => step_airborne(
+            fighter,
+            velocity_xz,
+            velocity_y,
+            fwd_xz,
+            right_xz,
+            move_in,
+            cfg,
+        ),
     }
 }
 
@@ -279,7 +324,7 @@ fn step_airborne(
     right_xz: Vec2,
     move_in: LockOnMoveInput,
     cfg: &FighterPhysicsConfig,
-) {
+) -> LocomotionState {
     let wish_accel = (fwd_xz * move_in.forward + right_xz * move_in.strafe) * cfg.air_drift_accel;
     velocity_xz += wish_accel * DT_SECONDS;
     let speed_sq = velocity_xz.length_squared();
@@ -296,12 +341,12 @@ fn step_airborne(
     if fighter.position.y <= 0.0 {
         fighter.position.y = 0.0;
         fighter.velocity = Vec3::ZERO;
-        fighter.locomotion = LocomotionState::GroundedFree;
+        LocomotionState::GroundedFree
     } else {
         fighter.velocity = Vec3::new(velocity_xz.x, velocity_y, velocity_xz.y);
-        fighter.locomotion = LocomotionState::Airborne {
+        LocomotionState::Airborne {
             velocity_xz,
             velocity_y,
-        };
+        }
     }
 }

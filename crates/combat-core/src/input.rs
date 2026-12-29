@@ -62,6 +62,11 @@ pub struct PlayerInputFrame {
     pub movement: LockOnMoveInput,
     pub jump_just_pressed: bool,
     pub dash_just_pressed: bool,
+    pub light_just_pressed: bool,
+    pub heavy_just_pressed: bool,
+    pub heavy_down: bool,
+    pub guard_just_pressed: bool,
+    pub guard_down: bool,
 }
 
 impl PlayerInputFrame {
@@ -69,6 +74,11 @@ impl PlayerInputFrame {
         movement: LockOnMoveInput::NEUTRAL,
         jump_just_pressed: false,
         dash_just_pressed: false,
+        light_just_pressed: false,
+        heavy_just_pressed: false,
+        heavy_down: false,
+        guard_just_pressed: false,
+        guard_down: false,
     };
 }
 

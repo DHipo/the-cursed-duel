@@ -5,6 +5,7 @@
 *.tscn text eol=lf
 *.tres text eol=lf
 *.gdextension text eol=lf
+*.uid text eol=lf
 
 # Runtime binary assets tracked with Git LFS
 *.png filter=lfs diff=lfs merge=lfs -text
