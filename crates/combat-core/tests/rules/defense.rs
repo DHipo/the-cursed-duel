@@ -210,13 +210,13 @@ fn just_frame_guard_triggers_vanish_and_respects_cooldown() {
     assert_eq!(sim.p2().hp, sim.p2().stats().max_hp);
 }
 
-// --- Stage 1.3 Energy, Critical Flash & Asymmetric Kit Tests ---
+// --- Stage 1.3 Energy, Perfect Hit & Asymmetric Kit Tests ---
 
 #[test]
 fn vanish_consumes_energy_and_fails_when_energy_is_insufficient() {
     let mut sim = close_range_duel();
     let energy_before = sim.p2().energy;
-    // Spend P2 energy via RepulsorBlast (280) while P1 blocks -> leaves P2 below 150 CE.
+    // Spend P2 energy via RepulsorBlast (280) while P1 blocks -> leaves P2 below 150 energy.
     let _ = sim.step(DualInputFrame {
         p1: PlayerInputFrame {
             guard_down: true,

@@ -353,8 +353,8 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             }
             ActionState::Casting { .. } => Color::from_rgb(0.85, 0.80, 0.55),
             ActionState::ChargingHeavy { charge_ticks, .. } => {
-                if state.archetype.is_critical_flash_charge(charge_ticks) {
-                    Color::from_rgb(0.08, 0.02, 0.05)
+                if state.archetype.is_perfect_hit_charge(charge_ticks) {
+                    Color::from_rgb(0.80, 0.25, 1.00)
                 } else {
                     Color::from_rgb(1.00, 0.55, 0.08)
                 }
@@ -362,11 +362,11 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             ActionState::Attacking {
                 move_id,
                 tick,
-                critical_flash,
+                perfect_hit,
                 ..
             } => {
-                if critical_flash {
-                    Color::from_rgb(0.10, 0.01, 0.04)
+                if perfect_hit {
+                    Color::from_rgb(0.62, 0.12, 0.95)
                 } else if state.has_open_cancel_window() {
                     Color::from_rgb(0.15, 0.92, 0.42)
                 } else {

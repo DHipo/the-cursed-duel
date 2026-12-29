@@ -257,8 +257,8 @@ impl PauseOverlay {
         name: "P2ControlsColumn",
         class: "PanelContainer",
     };
-    const FLASH_TIP: NodeSpec = NodeSpec {
-        name: "FlashTipLabel",
+    const PERFECT_HIT_TIP: NodeSpec = NodeSpec {
+        name: "PerfectHitTipLabel",
         class: "Label",
     };
     const VANISH_TIP: NodeSpec = NodeSpec {
@@ -273,7 +273,7 @@ impl PauseOverlay {
         Self::MENU_HINT,
         Self::P1_COLUMN,
         Self::P2_COLUMN,
-        Self::FLASH_TIP,
+        Self::PERFECT_HIT_TIP,
         Self::VANISH_TIP,
     ];
 
@@ -293,8 +293,8 @@ impl PauseOverlay {
         let p2_column =
             require_node::<PanelContainer>(&owner, Self::P2_COLUMN).and_then(ControlsColumn::bind);
 
-        let mut flash_tip = require_node::<Label>(&owner, Self::FLASH_TIP)?;
-        flash_tip.set_text(text::pause_critical_flash_tip());
+        let mut perfect_hit_tip = require_node::<Label>(&owner, Self::PERFECT_HIT_TIP)?;
+        perfect_hit_tip.set_text(text::pause_perfect_hit_tip());
         let mut vanish_tip = require_node::<Label>(&owner, Self::VANISH_TIP)?;
         vanish_tip.set_text(&text::pause_vanish_tip());
 

@@ -4,7 +4,7 @@ use super::*;
 use crate::arena::ArenaSimulation;
 use crate::combat::{ActionState, CombatEvent, HitstunKind};
 use crate::economy::{
-    BLOCK_ENERGY_GAIN, CRITICAL_FLASH_DAMAGE, ENERGY_REGEN_INTERVAL_TICKS, VANISH_ENERGY_COST,
+    BLOCK_ENERGY_GAIN, ENERGY_REGEN_INTERVAL_TICKS, PERFECT_HIT_DAMAGE, VANISH_ENERGY_COST,
     WALL_SLAM_BONUS_DAMAGE,
 };
 use crate::fighters::{FighterArchetype, FighterStats, PowerTier, fighter_spec};
@@ -14,7 +14,7 @@ use crate::moves::{HEAVY_FULL_CHARGE_TICKS, MoveId, move_spec};
 use crate::projectiles::{DelayedEcho, ECHO_CHIP_DAMAGE, ECHO_DAMAGE};
 
 fn standard_stats() -> FighterStats {
-    fighter_spec(FighterArchetype::VesselBrawler).stats
+    fighter_spec(FighterArchetype::Brawler).stats
 }
 
 fn step_n(sim: &mut ArenaSimulation, count: usize, inputs: DualInputFrame) {
@@ -125,28 +125,28 @@ fn modifier_totals_stacks_additively_clamps_zero_and_never_overflows() {
     ]);
     assert_eq!(huge.outgoing_damage(stats, u16::MAX), u16::MAX);
 
-    // Zone integer rounding matches exact * 4 / 5 and * 5 / 4 for all values.
-    let zone = ModifierTotals::from_modifiers(effect_spec(EffectId::Zone).modifiers);
+    // Momentum integer rounding matches exact * 4 / 5 and * 5 / 4 for all values.
+    let momentum = ModifierTotals::from_modifiers(effect_spec(EffectId::Momentum).modifiers);
     for base in 0..=1000_u16 {
-        assert_eq!(zone.energy_cost(base), (base * 4) / 5);
-        assert_eq!(zone.energy_gain(base), (base * 5) / 4);
+        assert_eq!(momentum.energy_cost(base), (base * 4) / 5);
+        assert_eq!(momentum.energy_gain(base), (base * 5) / 4);
     }
 }
 
 #[test]
 fn active_effects_refresh_keeps_longer_duration() {
     let mut effects = ActiveEffects::new();
-    assert_eq!(effects.apply(EffectId::Zone, 100), None);
-    assert_eq!(effects.ticks_left(EffectId::Zone), Some(100));
+    assert_eq!(effects.apply(EffectId::Momentum, 100), None);
+    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(100));
 
     // Shorter refresh does not cut remaining duration.
-    assert_eq!(effects.apply(EffectId::Zone, 40), None);
-    assert_eq!(effects.ticks_left(EffectId::Zone), Some(100));
+    assert_eq!(effects.apply(EffectId::Momentum, 40), None);
+    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(100));
     assert_eq!(effects.len(), 1);
 
     // Longer refresh extends duration without adding a second slot.
-    assert_eq!(effects.apply(EffectId::Zone, 250), None);
-    assert_eq!(effects.ticks_left(EffectId::Zone), Some(250));
+    assert_eq!(effects.apply(EffectId::Momentum, 250), None);
+    assert_eq!(effects.ticks_left(EffectId::Momentum), Some(250));
     assert_eq!(effects.len(), 1);
 }
 
@@ -154,7 +154,7 @@ fn active_effects_refresh_keeps_longer_duration() {
 fn active_effects_full_list_refreshes_existing_and_evicts_shortest_for_new() {
     let mut effects = ActiveEffects::new();
     let initial = [
-        (EffectId::Zone, 50),
+        (EffectId::Momentum, 50),
         (EffectId::TestDamageDealt, 30),
         (EffectId::TestDamageDealtExtra, 10),
         (EffectId::TestDamageTaken, 40),
@@ -185,58 +185,46 @@ fn active_effects_full_list_refreshes_existing_and_evicts_shortest_for_new() {
 }
 
 #[test]
-fn damage_dealt_modifier_scales_melee_projectile_echo_and_critical_flash_after_ceiling() {
+fn damage_dealt_modifier_scales_melee_projectile_echo_and_perfect_hit_after_ceiling() {
     // Melee (Rush1 base 45 -> +50% = 67).
-    let mut melee = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut melee = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     melee
         .fighter_mut(FighterSlot::P1)
         .apply_effect(EffectId::TestDamageDealt);
     assert_eq!(land_p1_jab(&mut melee), 67);
 
-    // Charged Critical Flash (ceiling 245 -> +50% = 367, applied after ceiling).
-    let mut flash = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
-    flash
+    // Charged Perfect Hit (ceiling 245 -> +50% = 367, applied after ceiling).
+    let mut perfect = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
+    perfect
         .fighter_mut(FighterSlot::P1)
         .apply_effect(EffectId::TestDamageDealt);
-    let _ = flash.step(p1_only(PlayerInputFrame {
+    let _ = perfect.step(p1_only(PlayerInputFrame {
         heavy_just_pressed: true,
         heavy_down: true,
         ..PlayerInputFrame::NEUTRAL
     }));
     step_n(
-        &mut flash,
+        &mut perfect,
         19,
         p1_only(PlayerInputFrame {
             heavy_down: true,
             ..PlayerInputFrame::NEUTRAL
         }),
     );
-    let mut flash_damage = None;
+    let mut perfect_damage = None;
     for _ in 0..25 {
-        let evs = flash.step(DualInputFrame::NEUTRAL);
+        let evs = perfect.step(DualInputFrame::NEUTRAL);
         for e in evs.iter() {
-            if let CombatEvent::CriticalFlash { damage, .. } = e {
-                flash_damage = Some(damage);
+            if let CombatEvent::PerfectHit { damage, .. } = e {
+                perfect_damage = Some(damage);
             }
         }
     }
-    assert_eq!(
-        flash_damage,
-        Some(apply_percent(CRITICAL_FLASH_DAMAGE, 150))
-    );
+    assert_eq!(perfect_damage, Some(apply_percent(PERFECT_HIT_DAMAGE, 150)));
 
     // Projectile + delayed echo: buff expires while in flight, proving it snapshots on throw.
     let mut proj = ArenaSimulation::default_duel();
-    proj.set_archetypes(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    proj.set_archetypes(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let _ = proj.step(p1_only(PlayerInputFrame {
         technique_down: true,
         light_just_pressed: true,
@@ -283,10 +271,7 @@ fn damage_dealt_modifier_scales_melee_projectile_echo_and_critical_flash_after_c
 
 #[test]
 fn stacking_two_damage_dealt_effects_adds_percentages_once() {
-    let mut sim = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut sim = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let p1 = sim.fighter_mut(FighterSlot::P1);
     p1.apply_effect(EffectId::TestDamageDealt); // +50%
     p1.apply_effect(EffectId::TestDamageDealtExtra); // +20%
@@ -297,10 +282,7 @@ fn stacking_two_damage_dealt_effects_adds_percentages_once() {
 #[test]
 fn damage_taken_modifier_scales_melee_projectile_echo_and_wall_slam() {
     // Melee (Rush1 base 45 -> +50% = 67).
-    let mut melee = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut melee = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     melee
         .fighter_mut(FighterSlot::P2)
         .apply_effect(EffectId::TestDamageTaken);
@@ -308,10 +290,7 @@ fn damage_taken_modifier_scales_melee_projectile_echo_and_wall_slam() {
 
     // Projectile (GravityPullOrb base 75 -> +50% = 112).
     let mut proj = ArenaSimulation::default_duel();
-    proj.set_archetypes(
-        FighterArchetype::ArcaneZoner,
-        FighterArchetype::VesselBrawler,
-    );
+    proj.set_archetypes(FighterArchetype::ArcaneZoner, FighterArchetype::Brawler);
     let _ = proj.step(p1_only(PlayerInputFrame {
         technique_down: true,
         light_just_pressed: true,
@@ -433,10 +412,7 @@ fn speed_modifier_scales_walk_dash_and_sidestep_but_not_jump_gravity_or_knockbac
 
     // Knockback is NOT scaled by victim's speed modifier.
     let knockback_dist = |buffed: bool| {
-        let mut sim = close_duel(
-            FighterArchetype::VesselBrawler,
-            FighterArchetype::ArcaneZoner,
-        );
+        let mut sim = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
         if buffed {
             sim.fighter_mut(FighterSlot::P2)
                 .apply_effect(EffectId::TestSpeed);
@@ -474,20 +450,14 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     assert_eq!(regen.p1().energy, start_ce + 6);
 
     // EnergyGain (+50%) on melee hit (Rush1 = 35 -> 52) and block (15 -> 22).
-    let mut hit = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut hit = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     hit.fighter_mut(FighterSlot::P1)
         .apply_effect(EffectId::TestEnergyGain);
     let start_ce = hit.p1().energy;
     assert!(land_p1_jab(&mut hit) > 0);
     assert_eq!(hit.p1().energy, start_ce + apply_percent(35, 150));
 
-    let mut block = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut block = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     block
         .fighter_mut(FighterSlot::P2)
         .apply_effect(EffectId::TestEnergyGain);
@@ -537,10 +507,7 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
     }));
     assert_eq!(cast.p1().energy, 200);
 
-    let mut vanish = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut vanish = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     vanish.fighter_mut(FighterSlot::P2).energy = 400;
     vanish
         .fighter_mut(FighterSlot::P2)
@@ -569,40 +536,34 @@ fn energy_gain_and_cost_modifiers_act_through_real_inputs() {
 }
 
 #[test]
-fn effect_expires_on_exact_tick_and_zone_expiry_resets_flash_stacks() {
+fn effect_expires_on_exact_tick_and_momentum_expiry_resets_perfect_stacks() {
     let startup = move_spec(MoveId::Rush1).startup_ticks;
     // Rush1 connects on tick `startup + 1` of the move (first active tick).
     // Apply TestDamageDealt for `startup + 2` ticks -> active on impact tick.
-    let mut still_active = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut still_active = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     still_active
         .fighter_mut(FighterSlot::P1)
         .apply_effect_for(EffectId::TestDamageDealt, startup + 2);
     assert_eq!(land_p1_jab(&mut still_active), 67);
 
     // Apply for `startup + 1` ticks -> expires on the exact impact tick -> normal 45 damage.
-    let mut expired_exact = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut expired_exact = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     expired_exact
         .fighter_mut(FighterSlot::P1)
         .apply_effect_for(EffectId::TestDamageDealt, startup + 1);
     assert_eq!(land_p1_jab(&mut expired_exact), 45);
 
-    // Zone expiry on the exact tick resets flash_stacks.
-    let mut zone = ArenaSimulation::default_duel();
-    let p1 = zone.fighter_mut(FighterSlot::P1);
-    p1.apply_effect_for(EffectId::Zone, 5);
-    p1.flash_stacks = 2;
-    step_n(&mut zone, 4, DualInputFrame::NEUTRAL);
-    assert_eq!(zone.p1().effect_ticks_left(EffectId::Zone), Some(1));
-    assert_eq!(zone.p1().flash_stacks, 2);
-    let _ = zone.step(DualInputFrame::NEUTRAL);
-    assert_eq!(zone.p1().effect_ticks_left(EffectId::Zone), None);
-    assert_eq!(zone.p1().flash_stacks, 0);
+    // Momentum expiry on the exact tick resets perfect_stacks.
+    let mut momentum = ArenaSimulation::default_duel();
+    let p1 = momentum.fighter_mut(FighterSlot::P1);
+    p1.apply_effect_for(EffectId::Momentum, 5);
+    p1.perfect_stacks = 2;
+    step_n(&mut momentum, 4, DualInputFrame::NEUTRAL);
+    assert_eq!(momentum.p1().effect_ticks_left(EffectId::Momentum), Some(1));
+    assert_eq!(momentum.p1().perfect_stacks, 2);
+    let _ = momentum.step(DualInputFrame::NEUTRAL);
+    assert_eq!(momentum.p1().effect_ticks_left(EffectId::Momentum), None);
+    assert_eq!(momentum.p1().perfect_stacks, 0);
 }
 
 #[test]
@@ -668,10 +629,7 @@ fn disable_guard_blocks_starting_and_keeping_guard_while_finishing_blockstun() {
 #[test]
 fn disable_vanish_blocks_both_just_frame_and_stun_cancel_vanish() {
     // Just-Frame Vanish blocked.
-    let mut jf = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut jf = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     jf.fighter_mut(FighterSlot::P2)
         .apply_effect(EffectId::TestNoVanish);
     let _ = jf.step(p1_only(PlayerInputFrame {
@@ -700,10 +658,7 @@ fn disable_vanish_blocks_both_just_frame_and_stun_cancel_vanish() {
     assert!(hit);
 
     // Stun-Cancel Vanish blocked.
-    let mut sc = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut sc = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let p2 = sc.fighter_mut(FighterSlot::P2);
     p2.energy = p2.stats().max_energy;
     p2.action = ActionState::Hitstun {
@@ -736,10 +691,7 @@ fn disable_techniques_falls_through_to_normal_and_lets_running_cast_finish() {
     });
 
     // From neutral with 0 energy and Techniques disabled: starts Rush1, no InsufficientEnergy.
-    let mut neutral = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut neutral = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let p1 = neutral.fighter_mut(FighterSlot::P1);
     p1.energy = 0;
     p1.apply_effect(EffectId::TestNoTechniques);
@@ -757,10 +709,7 @@ fn disable_techniques_falls_through_to_normal_and_lets_running_cast_finish() {
     )));
 
     // From Rush1 on-hit cancel window with 0 energy and Techniques disabled: cancels into Rush2.
-    let mut cancel = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut cancel = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let _ = cancel.step(p1_only(PlayerInputFrame {
         light_just_pressed: true,
         ..PlayerInputFrame::NEUTRAL
@@ -860,10 +809,7 @@ fn disable_jump_and_dash_make_those_presses_do_nothing() {
     );
 
     // Dash disabled also blocks LiftStrike -> AirPursuit cancel.
-    let mut pursuit = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut pursuit = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let _ = pursuit.step(p1_only(PlayerInputFrame {
         movement: LockOnMoveInput {
             forward: 1.0,
@@ -927,17 +873,11 @@ fn custom_fighter_stats_change_hp_energy_regen_damage_and_speed() {
     assert_eq!(sim.p1().energy, 1400);
 
     // Custom damage_percent (120%): Rush1 45 -> 54, HeavySmash charged 175 -> 210.
-    let mut dmg = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut dmg = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     dmg.fighter_mut(FighterSlot::P1).set_stats(custom);
     assert_eq!(land_p1_jab(&mut dmg), 54);
 
-    let mut heavy = close_duel(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut heavy = close_duel(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     heavy.fighter_mut(FighterSlot::P1).set_stats(custom);
     let hp_before = heavy.p2().hp;
     let _ = heavy.step(p1_only(PlayerInputFrame {

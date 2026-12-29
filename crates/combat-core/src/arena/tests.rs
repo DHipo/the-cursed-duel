@@ -268,12 +268,10 @@ fn directional_and_plain_techniques_both_work_from_neutral_and_cancel() {
         ..plain_press
     };
 
-    let max_energy = fighter_spec(FighterArchetype::VesselBrawler)
-        .stats
-        .max_energy;
+    let max_energy = fighter_spec(FighterArchetype::Brawler).stats.max_energy;
     let make_fighter = |energy| {
         let mut f = FighterState::with_archetype(
-            FighterArchetype::VesselBrawler,
+            FighterArchetype::Brawler,
             Vec3::ZERO,
             Vec2::new(0.0, -1.0),
         );
@@ -323,7 +321,7 @@ fn directional_and_plain_techniques_both_work_from_neutral_and_cancel() {
     ));
 
     // Cancel from Rush1: plain picks EchoSlab, toward picks ShockwaveSlam (instant).
-    let rush1_routes = fighter_spec(FighterArchetype::VesselBrawler).cancel_routes(MoveId::Rush1);
+    let rush1_routes = fighter_spec(FighterArchetype::Brawler).cancel_routes(MoveId::Rush1);
 
     let mut f = make_fighter(max_energy);
     f.input_buffer.push(1, plain_press);

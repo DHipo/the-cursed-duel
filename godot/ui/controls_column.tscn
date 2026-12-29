@@ -15,7 +15,7 @@ theme_override_constants/separation = 4
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"ControlsColumnHeader"
-text = "J1 · Vessel Brawler"
+text = "J1 · Brawler"
 
 [node name="BasicRows" type="VBoxContainer" parent="ColumnVBox"]
 unique_name_in_owner = true

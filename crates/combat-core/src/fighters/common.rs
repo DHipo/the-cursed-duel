@@ -204,7 +204,7 @@ pub(crate) static RUSH1_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 5,
         blockstun_ticks: 11,
         energy_gain_on_hit: 35,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::LightFlinch {
             stun_ticks: 16,
@@ -242,7 +242,7 @@ pub(crate) static RUSH2_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 6,
         blockstun_ticks: 12,
         energy_gain_on_hit: 40,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::LightFlinch {
             stun_ticks: 18,
@@ -280,7 +280,7 @@ pub(crate) static RUSH3_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 7,
         blockstun_ticks: 13,
         energy_gain_on_hit: 45,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::LightFlinch {
             stun_ticks: 21,
@@ -318,7 +318,7 @@ pub(crate) static RUSH_FINISHER_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 11,
         blockstun_ticks: 14,
         energy_gain_on_hit: 55,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::HeavyKnockback {
             stun_ticks: 28,
@@ -353,7 +353,7 @@ pub(crate) static HEAVY_SMASH_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 15,
         blockstun_ticks: 15,
         energy_gain_on_hit: 55,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::WhenCharged,
         reaction: HitReaction::HeavyKnockback {
             stun_ticks: 32,
@@ -388,7 +388,7 @@ pub(crate) static LIFT_STRIKE_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 11,
         blockstun_ticks: 10,
         energy_gain_on_hit: 45,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::Launch {
             stun_ticks: 44,
@@ -423,7 +423,7 @@ pub(crate) static SWEEP_KICK_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 9,
         blockstun_ticks: 11,
         energy_gain_on_hit: 45,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::SweepKnockdown {
             knockdown_ticks: 26,
@@ -474,7 +474,7 @@ pub(crate) static AIR_RUSH1_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 5,
         blockstun_ticks: 10,
         energy_gain_on_hit: 35,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::AirJuggle {
             stun_ticks: 24,
@@ -509,7 +509,7 @@ pub(crate) static AIR_RUSH2_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 6,
         blockstun_ticks: 11,
         energy_gain_on_hit: 40,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::AirJuggle {
             stun_ticks: 26,
@@ -544,7 +544,7 @@ pub(crate) static AIR_SMASH_DOWN_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 13,
         blockstun_ticks: 14,
         energy_gain_on_hit: 50,
-        can_critical_flash: true,
+        can_perfect_hit: true,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::MeteorSlam {
             stun_ticks: 30,

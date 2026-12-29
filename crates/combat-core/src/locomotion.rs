@@ -49,8 +49,8 @@ pub struct FighterState {
     pub hp: u16,
     pub energy: u16,
     pub effects: ActiveEffects,
-    /// Critical Flashes landed during the current Awakened Zone; each one widens the next window.
-    pub flash_stacks: u8,
+    /// Perfect Hits landed during the current Momentum; each one widens the next window.
+    pub perfect_stacks: u8,
     pub pending_echo: Option<DelayedEcho>,
     pub hitstop_ticks: u16,
     pub vanish_cooldown_ticks: u16,
@@ -60,7 +60,7 @@ pub struct FighterState {
 impl FighterState {
     #[must_use]
     pub const fn new(position: Vec3, facing: Vec2) -> Self {
-        Self::with_archetype(FighterArchetype::VesselBrawler, position, facing)
+        Self::with_archetype(FighterArchetype::Brawler, position, facing)
     }
 
     #[must_use]
@@ -77,7 +77,7 @@ impl FighterState {
             hp: stats.max_hp,
             energy: stats.starting_energy,
             effects: ActiveEffects::new(),
-            flash_stacks: 0,
+            perfect_stacks: 0,
             pending_echo: None,
             hitstop_ticks: 0,
             vanish_cooldown_ticks: 0,
@@ -119,20 +119,20 @@ impl FighterState {
 
     /// Applies `id` for `duration_ticks`, refreshing to the longer time if already active.
     pub fn apply_effect_for(&mut self, id: EffectId, duration_ticks: u16) {
-        if self.effects.apply(id, duration_ticks) == Some(EffectId::Zone) {
-            self.flash_stacks = 0;
+        if self.effects.apply(id, duration_ticks) == Some(EffectId::Momentum) {
+            self.perfect_stacks = 0;
         }
     }
 
     pub(crate) fn tick_effects(&mut self) {
-        let mut zone_ended = false;
+        let mut momentum_ended = false;
         self.effects.tick(|expired| {
-            if expired == EffectId::Zone {
-                zone_ended = true;
+            if expired == EffectId::Momentum {
+                momentum_ended = true;
             }
         });
-        if zone_ended {
-            self.flash_stacks = 0;
+        if momentum_ended {
+            self.perfect_stacks = 0;
         }
     }
 

@@ -4,7 +4,7 @@ use combat_core::{
     ArenaSimulation, BoostKeys, DualInputFrame, FighterArchetype, LockOnMoveInput, PlayerInputFrame,
 };
 
-const BRAWLER: FighterArchetype = FighterArchetype::VesselBrawler;
+const BRAWLER: FighterArchetype = FighterArchetype::Brawler;
 const ZONER: FighterArchetype = FighterArchetype::ArcaneZoner;
 
 /// Seeded button masher. Buttons stay down for a few ticks, so holds and charges happen too.

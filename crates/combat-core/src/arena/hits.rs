@@ -10,8 +10,8 @@ use crate::combat::{
 };
 use crate::config::{FighterPhysicsConfig, SimConfig};
 use crate::economy::{
-    BLOCK_ENERGY_GAIN, CRITICAL_FLASH_DAMAGE, CRITICAL_FLASH_ENERGY_REFUND,
-    CRITICAL_FLASH_HITSTOP_TICKS, critical_flash_window, timed_flash_damage,
+    BLOCK_ENERGY_GAIN, PERFECT_HIT_DAMAGE, PERFECT_HIT_ENERGY_REFUND, PERFECT_HIT_HITSTOP_TICKS,
+    perfect_hit_window, timed_perfect_damage,
 };
 use crate::effects::EffectId;
 use crate::input::FighterSlot;
@@ -114,17 +114,17 @@ fn apply_single_attack(
         move_id,
         tick,
         charged,
-        critical_flash: charged_flash,
-        flash_timing,
+        perfect_hit: charged_perfect,
+        perfect_timing,
         power,
         ..
     } = attacker.action
     else {
         return;
     };
-    let timed_flash = move_id.can_critical_flash()
-        && flash_timing.hits_window(tick, critical_flash_window(attacker.flash_stacks));
-    let critical_flash = charged_flash || timed_flash;
+    let timed_perfect = move_id.can_perfect_hit()
+        && perfect_timing.hits_window(tick, perfect_hit_window(attacker.perfect_stacks));
+    let perfect_hit = charged_perfect || timed_perfect;
     let defender_slot = attacker_slot.opponent();
 
     // 1. Just-Frame Z-Counter Vanish check (energy-gated).
@@ -154,10 +154,10 @@ fn apply_single_attack(
     } else {
         power.scale_damage(strike.base_damage)
     };
-    let base_damage = if charged_flash {
-        CRITICAL_FLASH_DAMAGE
-    } else if timed_flash {
-        timed_flash_damage(normal_damage)
+    let base_damage = if charged_perfect {
+        PERFECT_HIT_DAMAGE
+    } else if timed_perfect {
+        timed_perfect_damage(normal_damage)
     } else {
         normal_damage
     };
@@ -187,15 +187,15 @@ fn apply_single_attack(
         }
     }
 
-    let hitstop = if critical_flash {
-        CRITICAL_FLASH_HITSTOP_TICKS
+    let hitstop = if perfect_hit {
+        PERFECT_HIT_HITSTOP_TICKS
     } else if charged {
         strike.charged_hitstop_ticks
     } else {
         strike.hitstop_ticks
     };
 
-    // 3. Front Guard check (charged HeavySmash / Critical Flash breaks guard; back hits bypass).
+    // 3. Front Guard check (charged HeavySmash / Perfect Hit breaks guard; back hits bypass).
     let is_guarding = matches!(defender.action, ActionState::Guarding { .. });
     let is_front = faces_attacker(defender, attacker.position);
 
@@ -204,7 +204,7 @@ fn apply_single_attack(
         defender.action = ActionState::Guarding {
             blockstun_ticks: strike.blockstun_ticks,
         };
-        // A blocked hit never flashes, so it keeps the move's ordinary hitstop.
+        // A blocked hit never becomes a perfect hit, so it keeps the move's ordinary hitstop.
         attacker.hitstop_ticks = strike.hitstop_ticks;
         defender.hitstop_ticks = strike.hitstop_ticks;
         defender.gain_energy(BLOCK_ENERGY_GAIN);
@@ -216,7 +216,7 @@ fn apply_single_attack(
         return;
     }
 
-    // 4. Unblocked hit (or Critical Flash / Guard Break).
+    // 4. Unblocked hit (or Perfect Hit / Guard Break).
     mark_attack_contact(attacker, AttackContact::HitConfirmed);
     defender.hp = defender.hp.saturating_sub(damage);
     attacker.hitstop_ticks = hitstop;
@@ -224,12 +224,12 @@ fn apply_single_attack(
 
     attacker.gain_energy(strike.energy_gain_on_hit);
 
-    if critical_flash {
-        attacker.apply_effect(EffectId::Zone);
-        attacker.flash_stacks = attacker.flash_stacks.saturating_add(1);
+    if perfect_hit {
+        attacker.apply_effect(EffectId::Momentum);
+        attacker.perfect_stacks = attacker.perfect_stacks.saturating_add(1);
         attacker.energy = attacker
             .energy
-            .saturating_add(CRITICAL_FLASH_ENERGY_REFUND)
+            .saturating_add(PERFECT_HIT_ENERGY_REFUND)
             .min(attacker.stats().max_energy);
     }
 
@@ -284,8 +284,8 @@ fn apply_single_attack(
         },
     };
 
-    if critical_flash {
-        events.push(CombatEvent::CriticalFlash {
+    if perfect_hit {
+        events.push(CombatEvent::PerfectHit {
             attacker: attacker_slot,
             defender: defender_slot,
             damage,

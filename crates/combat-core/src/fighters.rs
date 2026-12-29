@@ -9,12 +9,12 @@ use crate::moves::{CancelRoute, MoveId, StarterRoute, TechniqueRoute, move_spec}
 
 pub use common::{DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS};
 
-/// Asymmetric white-label fighter archetypes defining movement tuning, Critical Flash window,
+/// Asymmetric white-label fighter archetypes defining movement tuning, Perfect Hit window,
 /// and signature energy techniques.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FighterArchetype {
     #[default]
-    VesselBrawler,
+    Brawler,
     ArcaneZoner,
 }
 
@@ -72,9 +72,9 @@ pub struct FighterSpec {
     pub stats: FighterStats,
     pub homing_dash_speed_scale: f32,
     pub sidestep_speed_scale: f32,
-    /// Charge ticks on which releasing `HeavySmash` lands a Critical Flash. The rest of the full
+    /// Charge ticks on which releasing `HeavySmash` lands a Perfect Hit. The rest of the full
     /// charge only breaks guards.
-    pub critical_flash_charge: TickWindow,
+    pub perfect_hit_charge: TickWindow,
     /// Keys that boost a cast, in order: an easy one first, then one away from the movement keys.
     pub boost_sequence: [BoostKeys; 2],
     /// Grounded techniques cast from neutral or fired immediately inside a `technique_window`.
@@ -104,14 +104,14 @@ impl FighterSpec {
 #[must_use]
 pub const fn fighter_spec(archetype: FighterArchetype) -> &'static FighterSpec {
     match archetype {
-        FighterArchetype::VesselBrawler => &brawler::SPEC,
+        FighterArchetype::Brawler => &brawler::SPEC,
         FighterArchetype::ArcaneZoner => &tactician::SPEC,
     }
 }
 
 impl FighterArchetype {
     /// Every playable fighter, in selection order.
-    pub const ALL: [Self; 2] = [Self::VesselBrawler, Self::ArcaneZoner];
+    pub const ALL: [Self; 2] = [Self::Brawler, Self::ArcaneZoner];
 
     /// Human-readable display label for telemetry HUD rendering.
     #[must_use]
@@ -120,10 +120,8 @@ impl FighterArchetype {
     }
 
     #[must_use]
-    pub const fn is_critical_flash_charge(self, charge_ticks: u16) -> bool {
-        fighter_spec(self)
-            .critical_flash_charge
-            .contains(charge_ticks)
+    pub const fn is_perfect_hit_charge(self, charge_ticks: u16) -> bool {
+        fighter_spec(self).perfect_hit_charge.contains(charge_ticks)
     }
 
     #[must_use]

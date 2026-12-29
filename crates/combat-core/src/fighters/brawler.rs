@@ -22,7 +22,7 @@ const TECHNIQUES: [TechniqueRoute; 2] = [
 ];
 
 pub(super) const SPEC: FighterSpec = FighterSpec {
-    label: "Vessel Brawler",
+    label: "Brawler",
     stats: FighterStats {
         power: PowerTier::Standard,
         max_hp: 1000,
@@ -34,7 +34,7 @@ pub(super) const SPEC: FighterSpec = FighterSpec {
     },
     homing_dash_speed_scale: 1.10,
     sidestep_speed_scale: 1.00,
-    critical_flash_charge: TickWindow { start: 20, end: 22 },
+    perfect_hit_charge: TickWindow { start: 20, end: 22 },
     boost_sequence: [BoostKeys::NEAR_B, BoostKeys::FAR_B],
     ground_techniques: &TECHNIQUES,
     ground_starters: &DEFAULT_GROUND_STARTERS,
@@ -87,7 +87,7 @@ pub(crate) static SHOCKWAVE_SLAM_SPEC: MoveSpec = MoveSpec {
         charged_hitstop_ticks: 13,
         blockstun_ticks: 16,
         energy_gain_on_hit: 0,
-        can_critical_flash: false,
+        can_perfect_hit: false,
         guard_break: GuardBreak::Never,
         reaction: HitReaction::Launch {
             stun_ticks: 38,

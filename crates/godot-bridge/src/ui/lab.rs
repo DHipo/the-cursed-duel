@@ -572,8 +572,8 @@ mod tests {
         assert_eq!(initial.advantage_tone, AdvantageTone::None);
 
         let mut fighter = *sim.p1();
-        fighter.apply_effect(EffectId::Zone);
-        assert_eq!(text::lab_effects(&fighter), "ZONA 10.0 s");
+        fighter.apply_effect(EffectId::Momentum);
+        assert_eq!(text::lab_effects(&fighter), "IMPULSO 10.0 s");
 
         let _ = sim.step(combat_core::DualInputFrame::NEUTRAL);
         let after_step = LabModel::from_state(

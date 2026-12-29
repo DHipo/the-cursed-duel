@@ -28,7 +28,7 @@ fn every_fighter_spec_is_valid() {
             assert!(!key.is_empty(), "{name}");
         }
 
-        let window = spec.critical_flash_charge;
+        let window = spec.perfect_hit_charge;
         assert!(window.start <= window.end, "{name}");
         assert!(window.start > HEAVY_FULL_CHARGE_TICKS, "{name}");
         assert!(window.end < HEAVY_MAX_HOLD_TICKS, "{name}");

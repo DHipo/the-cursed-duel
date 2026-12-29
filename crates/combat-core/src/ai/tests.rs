@@ -9,7 +9,7 @@ use crate::match_flow::MatchPhase;
 use crate::moves::CancelTarget;
 
 const LEVELS: [AiLevel; 3] = [AiLevel::Easy, AiLevel::Normal, AiLevel::Hard];
-const BRAWLER: FighterArchetype = FighterArchetype::VesselBrawler;
+const BRAWLER: FighterArchetype = FighterArchetype::Brawler;
 const ZONER: FighterArchetype = FighterArchetype::ArcaneZoner;
 const MATCHUPS: [(FighterArchetype, FighterArchetype); 4] = [
     (BRAWLER, ZONER),
@@ -574,8 +574,9 @@ fn unaffordable_techniques_are_marked_unaffordable() {
 
         for &tech in spec.ground_techniques {
             let base = move_spec(tech.move_id).energy_cost;
-            let zone = ModifierTotals::from_modifiers(effect_spec(EffectId::Zone).modifiers);
-            let discounted = zone.energy_cost(base);
+            let momentum =
+                ModifierTotals::from_modifiers(effect_spec(EffectId::Momentum).modifiers);
+            let discounted = momentum.energy_cost(base);
 
             let just_short = options::list_options(
                 fighter_spec(fighter),
@@ -599,17 +600,15 @@ fn unaffordable_techniques_are_marked_unaffordable() {
             let opt_exact = exact.techniques().find(|opt| opt.move_id == tech.move_id);
             assert!(opt_exact.is_some_and(|o| o.affordable && o.energy_cost == base));
 
-            let awakened = options::list_options(
+            let boosted = options::list_options(
                 fighter_spec(fighter),
                 discounted,
-                zone,
+                momentum,
                 &physics,
                 options::OptionContext::GroundedFree,
             );
-            let opt_awakened = awakened
-                .techniques()
-                .find(|opt| opt.move_id == tech.move_id);
-            assert!(opt_awakened.is_some_and(|o| o.affordable && o.energy_cost == discounted));
+            let opt_boosted = boosted.techniques().find(|opt| opt.move_id == tech.move_id);
+            assert!(opt_boosted.is_some_and(|o| o.affordable && o.energy_cost == discounted));
         }
 
         let cancel_broke = options::list_options(
@@ -805,10 +804,10 @@ fn physical_opener_hits_at(
 
     let mut exec = execution::ExecutionState::new();
     let mut rng = rng::XorShift32::new(1);
-    let flash_tick = fighter_spec(archetype).critical_flash_charge.start;
+    let perfect_tick = fighter_spec(archetype).perfect_hit_charge.start;
     let first_input = exec.execute(
         scoring::ActionOrder::Press(input),
-        flash_tick,
+        perfect_tick,
         AiLevel::Hard,
         &mut rng,
     );
@@ -902,7 +901,7 @@ fn melee_reach_never_steps_past_stop_distance() {
             charged_hitstop_ticks: 5,
             blockstun_ticks: 10,
             energy_gain_on_hit: 0,
-            can_critical_flash: false,
+            can_perfect_hit: false,
             guard_break: GuardBreak::Never,
             reaction: HitReaction::LightFlinch {
                 stun_ticks: 12,

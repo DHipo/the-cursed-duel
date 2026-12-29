@@ -178,7 +178,7 @@ const fn boost_label_variation(state: BoostKeyState) -> &'static str {
 
 const fn callout_panel_variation(kind: CalloutKind) -> &'static str {
     match kind {
-        CalloutKind::CriticalFlash | CalloutKind::GuardBroken | CalloutKind::WallSlam => {
+        CalloutKind::PerfectHit | CalloutKind::GuardBroken | CalloutKind::WallSlam => {
             "CalloutPanelCritical"
         }
         CalloutKind::InsufficientEnergy | CalloutKind::BoostMissed => "CalloutPanelWarn",

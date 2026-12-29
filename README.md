@@ -1,4 +1,4 @@
-# The JJK
+# The Cursed Duel
 
 Grounded 3D arena fighter prototype built with a **hybrid architecture**: a pure deterministic **Rust** combat core (`crates/combat-core`) driving a thin **Godot 4.6** visual shell via `gdext` (`crates/godot-bridge`).
 
@@ -18,10 +18,10 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
    Lock-on movement, orbital strafe, single-button BT3 dash/sidestep, jump/air drift, symmetric pushboxes, circular arena clamping, wall-aware over-the-shoulder camera, and procedural greybox visuals.
 2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)** ✅
    16-tick input ring buffer (frozen during hitstop), Rush/Smash/Air branching cancel DAG, front guard vs cross-up bypass, guard-breaking charged heavies, Just-Frame/stun-cancel Vanish, symmetric Clash, 3D hitbox spheres, P2 Training Dummy modes (`F2`), and 60-tick Frame Meter.
-3. **Stage 1.3 — Energy Economy, Critical Flash & 2 Asymmetric Kits** ✅
-   Active Energy (`CE`) charging (`0..1000`), energy-gated Vanish, BT3 `Charge + Light/Heavy` signature techniques cancellable from Rush strings, Just-Frame **Critical Flash** triggering **Awakened Zone** (`-20%` costs / `+25%` gains), **Wall Slam** knockbacks, mid-air opposing projectile clash, and 2 distinct white-label kits (`Vessel Brawler` vs `Arcane Tactician`, cycled with `F3`).
-4. **Stage 1.4 — Timed Critical Flash & Mobile Casting** ✅
-   Any physical hit becomes a **Critical Flash** (double damage) when attack is pressed once more as it lands: 3-tick window, +2 per flash landed, capped at 7, forfeited by mashing. Energy regenerates passively and from hitting or blocking. Techniques are cast while walking and boosted with a per-fighter key sequence; cancelling from a Rush string skips the cast but cannot be boosted. Projectiles are placeholder shapes (spheres for the Tactician, a slab for the Brawler).
+3. **Stage 1.3 — Energy Economy, Perfect Hit & 2 Asymmetric Kits** ✅
+   Active Energy charging (`0..1000`), energy-gated Vanish, BT3 `Charge + Light/Heavy` signature techniques cancellable from Rush strings, Just-Frame **Perfect Hit** triggering **Momentum** (`-20%` costs / `+25%` gains), **Wall Slam** knockbacks, mid-air opposing projectile clash, and 2 distinct white-label kits (`Brawler` vs `Arcane Tactician`, cycled with `F3`).
+4. **Stage 1.4 — Timed Perfect Hit & Mobile Casting** ✅
+   Any physical hit becomes a **Perfect Hit** (double damage) when attack is pressed once more as it lands: 3-tick window, +2 per perfect hit landed, capped at 7, forfeited by mashing. Energy regenerates passively and from hitting or blocking. Techniques are cast while walking and boosted with a per-fighter key sequence; cancelling from a Rush string skips the cast but cannot be boosted. Projectiles are placeholder shapes (spheres for the Tactician, a slab for the Brawler).
 5. **Stage 1.5 — Knock-Out, Rounds & Bars** ✅
    Best of 3 rounds with a 99-second clock. Fighters at 0 HP are knocked out; a double KO or equal health on time-up is a draw and replays the round. Health, energy, and round wins are drawn as plain rectangles.
 6. **Stage 1.6 — AI Opponent** ✅
@@ -44,7 +44,7 @@ Boost sequence while casting (the HUD shows the key while its window is open; a 
 | Fighter | P1 | P2 | Gamepad |
 | :--- | :--- | :--- | :--- |
 | **Arcane Tactician** | `Q` → `T` | `I` → `Y` | D-pad up → right |
-| **Vessel Brawler** | `X` → `G` | `P` → `U` | D-pad left → down |
+| **Brawler** | `X` → `G` | `P` → `U` | D-pad left → down |
 
 Pause, match-over & lab hotkeys: `F1` / `Esc` / gamepad `Start` pause (shows the pause menu and controls when the lab is off; pauses for stepping when the lab is on) · menus (pause & match end): `W`/`S` or `Arrows` / D-pad, `J`/`Enter`/`A` accept, `Esc`/`F1`/`Start` continue · `.` step **1 tick (1/60s)** while paused in the lab · `F2` cycle rival · `F3` return to character selection · `F4` restart match · `F5` show/hide the laboratory (hidden at start).
 

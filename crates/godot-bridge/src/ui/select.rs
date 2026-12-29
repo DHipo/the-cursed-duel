@@ -915,7 +915,7 @@ mod tests {
             },
             homing_dash_speed_scale: 1.0,
             sidestep_speed_scale: 1.0,
-            critical_flash_charge: TickWindow { start: 20, end: 22 },
+            perfect_hit_charge: TickWindow { start: 20, end: 22 },
             boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_A],
             ground_techniques: &SIX_ROUTES,
             ground_starters: &DEFAULT_GROUND_STARTERS,

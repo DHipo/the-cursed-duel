@@ -48,7 +48,7 @@ impl ExecutionState {
     pub(super) fn execute(
         &mut self,
         order: ActionOrder,
-        flash_charge_tick: u16,
+        perfect_charge_tick: u16,
         level: AiLevel,
         rng: &mut XorShift32,
     ) -> PlayerInputFrame {
@@ -66,9 +66,9 @@ impl ExecutionState {
                 self.charge_goal = 0;
                 press_option(input)
             }
-            ActionOrder::Charge { input, aim_flash } => {
-                self.charge_goal = if aim_flash {
-                    with_timing_error(flash_charge_tick, level, rng)
+            ActionOrder::Charge { input, aim_perfect } => {
+                self.charge_goal = if aim_perfect {
+                    with_timing_error(perfect_charge_tick, level, rng)
                 } else {
                     HEAVY_FULL_CHARGE_TICKS
                 };
@@ -121,9 +121,9 @@ impl ExecutionState {
     }
 }
 
-/// Presses the timed Critical Flash follow-up input.
+/// Presses the timed Perfect Hit follow-up input.
 #[must_use]
-pub(super) fn press_critical_flash() -> PlayerInputFrame {
+pub(super) fn press_perfect_hit() -> PlayerInputFrame {
     press(ButtonMask::LIGHT, RelDir::Neutral)
 }
 

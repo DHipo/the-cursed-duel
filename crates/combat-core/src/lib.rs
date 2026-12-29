@@ -26,15 +26,15 @@ pub use arena::ArenaSimulation;
 pub use camera::CameraPose;
 pub use casting::{BOOST_WINDOWS, BoostKeys, CAST_TICKS, CastPower, CastProgress, TickWindow};
 pub use combat::{
-    ActionState, ActiveHitbox, AttackContact, CombatEvent, CombatEvents, FlashTiming, HitstunKind,
-    MAX_EVENTS_PER_TICK, sphere_hits_vertical_capsule,
+    ActionState, ActiveHitbox, AttackContact, CombatEvent, CombatEvents, HitstunKind,
+    MAX_EVENTS_PER_TICK, PerfectTiming, sphere_hits_vertical_capsule,
 };
 pub use config::{ArenaConfig, CameraConfig, ConfigError, FighterPhysicsConfig, SimConfig};
 pub use economy::{
-    BLOCK_ENERGY_GAIN, CRITICAL_FLASH_BASE_WINDOW, CRITICAL_FLASH_DAMAGE,
-    CRITICAL_FLASH_ENERGY_REFUND, CRITICAL_FLASH_HITSTOP_TICKS, CRITICAL_FLASH_MAX_WINDOW,
-    CRITICAL_FLASH_WINDOW_STEP, ENERGY_REGEN_INTERVAL_TICKS, VANISH_ENERGY_COST,
-    WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD, critical_flash_window, timed_flash_damage,
+    BLOCK_ENERGY_GAIN, ENERGY_REGEN_INTERVAL_TICKS, PERFECT_HIT_BASE_WINDOW, PERFECT_HIT_DAMAGE,
+    PERFECT_HIT_ENERGY_REFUND, PERFECT_HIT_HITSTOP_TICKS, PERFECT_HIT_MAX_WINDOW,
+    PERFECT_HIT_WINDOW_STEP, VANISH_ENERGY_COST, WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD,
+    perfect_hit_window, timed_perfect_damage,
 };
 pub use effects::{
     ActiveEffect, ActiveEffects, Capability, EffectId, EffectSpec, MAX_ACTIVE_EFFECTS, Modifier,

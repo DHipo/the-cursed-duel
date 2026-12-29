@@ -32,7 +32,7 @@ pub(super) const SPEC: FighterSpec = FighterSpec {
     },
     homing_dash_speed_scale: 1.00,
     sidestep_speed_scale: 1.12,
-    critical_flash_charge: TickWindow { start: 21, end: 22 },
+    perfect_hit_charge: TickWindow { start: 21, end: 22 },
     boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_A],
     ground_techniques: &TECHNIQUES,
     ground_starters: &DEFAULT_GROUND_STARTERS,

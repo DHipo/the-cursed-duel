@@ -23,7 +23,7 @@ The workspace enforces a hard boundary between simulation rules and rendering/to
 
 - `arena.rs` only orders the phases of a tick; each phase lives in `arena/` (`actions`, `techniques`, `vanish`, `movement`, `hits`, `projectiles`).
 - `ai.rs` wires `AiBrain` and `AiLevel` over `ai/` (`perception`, `options`, `scoring`, `execution`, `rng`): observation and reaction delay, table-derived options, preferences, and input execution.
-- `economy.rs` owns shared energy pulse timing, Critical Flash, and Wall Slam constants.
+- `economy.rs` owns shared energy pulse timing, Perfect Hit, and Wall Slam constants.
 - `effects.rs` owns timed effects (`EffectId`, `EffectSpec`, `effect_spec`, `Modifier`, `Capability`, `ActiveEffects`, `ModifierTotals`).
 - `fighters.rs` defines `FighterArchetype` (and `ALL`), `FighterStats`, `PowerTier`, `AiProfile`, `FighterSpec`, `ComboOverride`, and `fighter_spec()`. Shared starters, shared physical moves, and their cancel tables live in `fighters/common.rs`; each fighter owns its `FighterSpec`, techniques, move specs, and projectile specs in its own file (`fighters/brawler.rs`, `fighters/tactician.rs`).
 - `moves.rs` and `projectiles.rs` hold only types, validators, closed enums (`MoveId`, `ProjectileKind`), and `move_spec()` / `projectile_spec()` dispatching to `fighters/`.

@@ -22,10 +22,7 @@ fn step_n(game: &mut MatchSimulation, count: u16, inputs: DualInputFrame) {
 }
 
 fn new_match() -> MatchSimulation {
-    MatchSimulation::new(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    )
+    MatchSimulation::new(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner)
 }
 
 fn fighting() -> MatchSimulation {

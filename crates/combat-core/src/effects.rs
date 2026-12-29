@@ -43,7 +43,7 @@ pub enum Modifier {
 /// Closed table of timed effects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectId {
-    Zone,
+    Momentum,
     #[cfg(test)]
     TestDamageDealt,
     #[cfg(test)]
@@ -76,8 +76,8 @@ pub struct EffectSpec {
     pub modifiers: &'static [Modifier],
 }
 
-static ZONE_SPEC: EffectSpec = EffectSpec {
-    label: "ZONE",
+static MOMENTUM_SPEC: EffectSpec = EffectSpec {
+    label: "MOMENTUM",
     duration_ticks: 600,
     modifiers: &[Modifier::EnergyCost(-20), Modifier::EnergyGain(25)],
 };
@@ -163,7 +163,7 @@ static TEST_NO_DASH_SPEC: EffectSpec = EffectSpec {
 #[must_use]
 pub const fn effect_spec(id: EffectId) -> &'static EffectSpec {
     match id {
-        EffectId::Zone => &ZONE_SPEC,
+        EffectId::Momentum => &MOMENTUM_SPEC,
         #[cfg(test)]
         EffectId::TestDamageDealt => &TEST_DAMAGE_DEALT_SPEC,
         #[cfg(test)]

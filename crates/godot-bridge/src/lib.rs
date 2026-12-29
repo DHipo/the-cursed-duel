@@ -14,10 +14,10 @@ use crate::ui::hud::FightHud;
 use crate::ui::select::SelectScreen;
 use crate::visuals::ArenaVisuals;
 
-struct CursedArenaExtension;
+struct ArenaExtension;
 
 #[gdextension]
-unsafe impl ExtensionLibrary for CursedArenaExtension {}
+unsafe impl ExtensionLibrary for ArenaExtension {}
 
 #[derive(GodotClass)]
 #[class(base = Node3D)]

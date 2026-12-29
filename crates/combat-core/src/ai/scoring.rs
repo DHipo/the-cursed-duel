@@ -33,8 +33,8 @@ enum AiIntent {
 /// Decisions taken once per move, when it starts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct MovePlan {
-    /// Move tick on which to press attack again for a Critical Flash.
-    pub flash_tick: Option<u16>,
+    /// Move tick on which to press attack again for a Perfect Hit.
+    pub perfect_tick: Option<u16>,
     /// Whether a cancel is still to be pressed. Mistakes drop the combo from the start.
     pub follow_up_pending: bool,
     pub contact_counted: bool,
@@ -85,9 +85,15 @@ pub(super) enum ActionOrder {
     Guard,
     DashForward,
     Backstep,
-    Walk { forward: f32, strafe: f32 },
+    Walk {
+        forward: f32,
+        strafe: f32,
+    },
     Press(OptionInput),
-    Charge { input: OptionInput, aim_flash: bool },
+    Charge {
+        input: OptionInput,
+        aim_perfect: bool,
+    },
     Vanish,
     HoldGuard(bool),
 }
@@ -559,30 +565,30 @@ fn order_for_option(
         if want_charge {
             return ActionOrder::Charge {
                 input: option.input,
-                aim_flash: rng.percent(level.flash_attempt_percent()),
+                aim_perfect: rng.percent(level.perfect_attempt_percent()),
             };
         }
     }
     ActionOrder::Press(option.input)
 }
 
-/// Decides whether to attempt a timed Critical Flash on a newly started move.
-pub(super) const fn wants_critical_flash(
-    can_flash: bool,
+/// Decides whether to attempt a timed Perfect Hit on a newly started move.
+pub(super) const fn wants_perfect_hit(
+    can_perfect: bool,
     level: AiLevel,
     rng: &mut XorShift32,
 ) -> bool {
-    can_flash && rng.percent(level.flash_attempt_percent())
+    can_perfect && rng.percent(level.perfect_attempt_percent())
 }
 
-/// Completes the per-move plan after any Critical Flash timing has been scheduled.
+/// Completes the per-move plan after any Perfect Hit timing has been scheduled.
 pub(super) const fn plan_follow_up(
-    flash_tick: Option<u16>,
+    perfect_tick: Option<u16>,
     level: AiLevel,
     rng: &mut XorShift32,
 ) -> MovePlan {
     MovePlan {
-        flash_tick,
+        perfect_tick,
         follow_up_pending: !makes_mistake(level, rng),
         contact_counted: false,
     }

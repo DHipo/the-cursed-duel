@@ -56,7 +56,7 @@ pub enum CalloutKind {
     Vanish,
     WallSlam,
     GuardBroken,
-    CriticalFlash,
+    PerfectHit,
 }
 
 /// Winner of a completed round for announcement display.
@@ -346,11 +346,11 @@ impl HudTracker {
                         .raise(CalloutKind::GuardBroken);
                 }
             }
-            CombatEvent::CriticalFlash { attacker, .. } => {
+            CombatEvent::PerfectHit { attacker, .. } => {
                 self.sides[slot_index(attacker)].combo.record_hit();
                 self.sides[slot_index(attacker)]
                     .callout
-                    .raise(CalloutKind::CriticalFlash);
+                    .raise(CalloutKind::PerfectHit);
             }
             CombatEvent::DelayedDetonation {
                 attacker,
@@ -620,10 +620,8 @@ mod tests {
     use super::*;
 
     fn fighting_match() -> MatchSimulation {
-        let mut game = MatchSimulation::new(
-            FighterArchetype::VesselBrawler,
-            FighterArchetype::ArcaneZoner,
-        );
+        let mut game =
+            MatchSimulation::new(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
         for _ in 0..INTRO_TICKS {
             game.step(DualInputFrame::NEUTRAL);
         }
@@ -711,7 +709,7 @@ mod tests {
 
     #[test]
     fn announcement_covers_every_phase_fight_banner_and_pause() {
-        let p1 = FighterArchetype::VesselBrawler;
+        let p1 = FighterArchetype::Brawler;
         let p2 = FighterArchetype::ArcaneZoner;
         let round_over = |outcome, end| MatchPhase::RoundOver {
             outcome,
@@ -1023,7 +1021,7 @@ mod tests {
 
         // Higher priority replaces lower priority.
         let mut high = CombatEvents::default();
-        high.push(CombatEvent::CriticalFlash {
+        high.push(CombatEvent::PerfectHit {
             attacker: FighterSlot::P1,
             defender: FighterSlot::P2,
             damage: 200,
@@ -1034,7 +1032,7 @@ mod tests {
                 .model(&game, false, P2ControlMode::DummyStand)
                 .p1
                 .callout,
-            Some(CalloutKind::CriticalFlash)
+            Some(CalloutKind::PerfectHit)
         );
 
         // Lower priority while high priority is active must NOT replace it.
@@ -1049,7 +1047,7 @@ mod tests {
                 .model(&game, false, P2ControlMode::DummyStand)
                 .p1
                 .callout,
-            Some(CalloutKind::CriticalFlash)
+            Some(CalloutKind::PerfectHit)
         );
 
         // Stays for CALLOUT_TICKS - 1 more ticks (since 1 tick elapsed above), then clears.
@@ -1061,7 +1059,7 @@ mod tests {
                 .model(&game, false, P2ControlMode::DummyStand)
                 .p1
                 .callout,
-            Some(CalloutKind::CriticalFlash)
+            Some(CalloutKind::PerfectHit)
         );
         tracker.on_tick(&game, CombatEvents::default());
         assert_eq!(
@@ -1277,8 +1275,8 @@ mod tests {
         let mut tracker = HudTracker::new();
         step_into_melee_range(&mut game, &mut tracker);
 
-        // Charge heavy to critical flash window on Brawler (20..=22 ticks) to trigger Zone.
-        let mut flashed = false;
+        // Charge heavy to perfect hit window on Brawler (20..=22 ticks) to trigger Momentum.
+        let mut landed = false;
         for tick in 0..40 {
             let hold = tick <= 20;
             let events = game.step(DualInputFrame {
@@ -1292,19 +1290,19 @@ mod tests {
             tracker.on_tick(&game, events);
             if events
                 .iter()
-                .any(|e| matches!(e, CombatEvent::CriticalFlash { .. }))
+                .any(|e| matches!(e, CombatEvent::PerfectHit { .. }))
             {
-                flashed = true;
+                landed = true;
                 break;
             }
         }
-        assert!(flashed, "expected charged heavy Critical Flash");
+        assert!(landed, "expected charged heavy Perfect Hit");
         let model = tracker.model(&game, false, P2ControlMode::DummyStand);
         let effects: Vec<_> = model.p1.effects().collect();
         assert_eq!(effects.len(), 1);
-        assert_eq!(effects[0].id, EffectId::Zone);
+        assert_eq!(effects[0].id, EffectId::Momentum);
         assert_eq!(effects[0].tenths_left, 100);
-        assert_eq!(model.p1.callout, Some(CalloutKind::CriticalFlash));
+        assert_eq!(model.p1.callout, Some(CalloutKind::PerfectHit));
     }
 
     #[test]
@@ -1344,7 +1342,7 @@ mod tests {
 
     #[test]
     fn mirror_match_announcements_distinguish_j1_and_j2_winners() {
-        let brawler = FighterArchetype::VesselBrawler;
+        let brawler = FighterArchetype::Brawler;
         let p1_round = announcement_for(
             MatchPhase::RoundOver {
                 outcome: RoundOutcome::Winner(FighterSlot::P1),

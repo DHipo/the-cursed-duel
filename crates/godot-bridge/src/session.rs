@@ -581,7 +581,7 @@ mod tests {
         let mut session = MatchSession::new();
         for mode in P2ControlMode::SELECT_ORDER {
             session.start_match(
-                FighterArchetype::VesselBrawler,
+                FighterArchetype::Brawler,
                 FighterArchetype::ArcaneZoner,
                 mode,
             );

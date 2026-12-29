@@ -43,11 +43,11 @@ pub struct ArenaSimulation {
 }
 
 impl ArenaSimulation {
-    /// Creates a new validated arena simulation at tick 0 (`VesselBrawler` vs `ArcaneZoner`).
+    /// Creates a new validated arena simulation at tick 0 (`Brawler` vs `ArcaneZoner`).
     pub fn new(config: SimConfig) -> Result<Self, ConfigError> {
         Self::with_archetypes(
             config,
-            FighterArchetype::VesselBrawler,
+            FighterArchetype::Brawler,
             FighterArchetype::ArcaneZoner,
         )
     }
@@ -78,7 +78,7 @@ impl ArenaSimulation {
     #[must_use]
     pub fn default_duel() -> Self {
         let config = SimConfig::default_duel();
-        let p1_arch = FighterArchetype::VesselBrawler;
+        let p1_arch = FighterArchetype::Brawler;
         let p2_arch = FighterArchetype::ArcaneZoner;
         let (p1, p2) = initial_fighters(p1_arch, p2_arch);
         let camera = CameraPose::initial(&p1, &p2, &config);
@@ -147,7 +147,7 @@ impl ArenaSimulation {
             &mut events,
         );
 
-        // Phase 2: Cooldowns, Awakened Zone timer, delayed echoes & hitstop gate.
+        // Phase 2: Cooldowns, Momentum timer, delayed echoes & hitstop gate.
         self.p1.vanish_cooldown_ticks = self.p1.vanish_cooldown_ticks.saturating_sub(1);
         self.p2.vanish_cooldown_ticks = self.p2.vanish_cooldown_ticks.saturating_sub(1);
 
@@ -255,7 +255,7 @@ impl ArenaSimulation {
             matches!(
                 e,
                 CombatEvent::HitLanded { .. }
-                    | CombatEvent::CriticalFlash { .. }
+                    | CombatEvent::PerfectHit { .. }
                     | CombatEvent::AttackBlocked { .. }
             )
         }) {

@@ -4,10 +4,7 @@ use crate::common::*;
 
 #[test]
 fn brawler_echo_slab_plants_delayed_echo_that_detonates_after_12_ticks() {
-    let mut sim = close_range_with(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut sim = close_range_with(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let energy_before = sim.p1().energy;
     let evs = sim.step(DualInputFrame {
         p1: PlayerInputFrame {
@@ -54,10 +51,7 @@ fn brawler_echo_slab_plants_delayed_echo_that_detonates_after_12_ticks() {
 
 #[test]
 fn brawler_shockwave_slam_armors_through_jab_and_hits_radially() {
-    let mut sim = close_range_with(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::VesselBrawler,
-    );
+    let mut sim = close_range_with(FighterArchetype::Brawler, FighterArchetype::Brawler);
     let _ = sim.step(DualInputFrame {
         p1: PlayerInputFrame {
             technique_down: true,
@@ -116,10 +110,7 @@ fn brawler_shockwave_slam_armors_through_jab_and_hits_radially() {
 #[test]
 fn zoner_gravity_pull_orb_spawns_projectile_and_pulls_distant_target_closer() {
     let mut sim = ArenaSimulation::default_duel();
-    sim.set_archetypes(
-        FighterArchetype::ArcaneZoner,
-        FighterArchetype::VesselBrawler,
-    );
+    sim.set_archetypes(FighterArchetype::ArcaneZoner, FighterArchetype::Brawler);
     let initial_dist = sim.horizontal_distance();
     let _ = sim.step(DualInputFrame {
         p1: PlayerInputFrame {
@@ -159,10 +150,7 @@ fn zoner_gravity_pull_orb_spawns_projectile_and_pulls_distant_target_closer() {
 #[test]
 fn zoner_repulsor_blast_knocks_back_and_triggers_arena_wall_slam() {
     let mut sim = ArenaSimulation::default_duel();
-    sim.set_archetypes(
-        FighterArchetype::ArcaneZoner,
-        FighterArchetype::VesselBrawler,
-    );
+    sim.set_archetypes(FighterArchetype::ArcaneZoner, FighterArchetype::Brawler);
     // Back P2 up near the arena wall first.
     step_n(
         &mut sim,
@@ -243,10 +231,7 @@ fn opposing_projectiles_clash_and_annihilate_in_midair() {
 
 #[test]
 fn rush_cancels_into_instant_technique_on_hit() {
-    let mut sim = close_range_with(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let mut sim = close_range_with(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let _ = sim.step(p1_tap_light());
     // Wait until Rush1 hits and exits hitstop.
     for _ in 0..12 {

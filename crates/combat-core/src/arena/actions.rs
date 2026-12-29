@@ -8,7 +8,7 @@ use super::techniques::{pay_for_technique, walk_while_casting};
 use crate::DT_SECONDS;
 use crate::casting::{CAST_TICKS, CastPower, CastProgress};
 use crate::combat::{
-    ActionState, AttackContact, CombatEvent, CombatEvents, FlashTiming, HitstunKind,
+    ActionState, AttackContact, CombatEvent, CombatEvents, HitstunKind, PerfectTiming,
 };
 use crate::config::FighterPhysicsConfig;
 use crate::effects::Capability;
@@ -129,14 +129,14 @@ pub(super) fn advance_fighter_tick(
             charge_ticks,
         } => {
             if !input.heavy_down || charge_ticks >= HEAVY_MAX_HOLD_TICKS {
-                let critical_flash = fighter.archetype.is_critical_flash_charge(charge_ticks);
-                let charged = critical_flash || charge_ticks >= HEAVY_FULL_CHARGE_TICKS;
+                let perfect_hit = fighter.archetype.is_perfect_hit_charge(charge_ticks);
+                let charged = perfect_hit || charge_ticks >= HEAVY_FULL_CHARGE_TICKS;
                 fighter.action = ActionState::Attacking {
                     move_id,
                     tick: 1,
                     charged,
-                    critical_flash,
-                    flash_timing: FlashTiming::Waiting,
+                    perfect_hit,
+                    perfect_timing: PerfectTiming::Waiting,
                     power: CastPower::Base,
                     contact: AttackContact::Whiffed,
                 };
@@ -158,8 +158,8 @@ pub(super) fn advance_fighter_tick(
             move_id,
             tick,
             charged,
-            critical_flash,
-            flash_timing,
+            perfect_hit,
+            perfect_timing,
             power,
             contact,
         } => {
@@ -187,7 +187,7 @@ pub(super) fn advance_fighter_tick(
                 fighter.action = exit_to_locomotion(fighter.position.y);
             } else {
                 let next_tick = tick.saturating_add(1);
-                let next_flash_timing = if move_id.can_critical_flash()
+                let next_perfect_timing = if move_id.can_perfect_hit()
                     && contact == AttackContact::Whiffed
                     && (input.light_just_pressed || input.heavy_just_pressed)
                 {
@@ -207,16 +207,16 @@ pub(super) fn advance_fighter_tick(
                             None,
                         );
                     }
-                    flash_timing.after_press(next_tick)
+                    perfect_timing.after_press(next_tick)
                 } else {
-                    flash_timing
+                    perfect_timing
                 };
                 fighter.action = ActionState::Attacking {
                     move_id,
                     tick: next_tick,
                     charged,
-                    critical_flash,
-                    flash_timing: next_flash_timing,
+                    perfect_hit,
+                    perfect_timing: next_perfect_timing,
                     power,
                     contact,
                 };

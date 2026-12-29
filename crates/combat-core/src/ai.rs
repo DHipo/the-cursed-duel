@@ -50,9 +50,9 @@ impl AiLevel {
         }
     }
 
-    /// How often a hit is played for a Critical Flash at all.
+    /// How often a hit is played for a Perfect Hit at all.
     #[must_use]
-    pub const fn flash_attempt_percent(self) -> u32 {
+    pub const fn perfect_attempt_percent(self) -> u32 {
         match self {
             Self::Easy => 10,
             Self::Normal => 25,
@@ -210,7 +210,7 @@ impl AiBrain {
         );
         self.execution.execute(
             order,
-            spec.critical_flash_charge.start,
+            spec.perfect_hit_charge.start,
             self.level,
             &mut self.rng,
         )
@@ -232,7 +232,7 @@ impl AiBrain {
         );
         self.execution.execute(
             order,
-            spec.critical_flash_charge.start,
+            spec.perfect_hit_charge.start,
             self.level,
             &mut self.rng,
         )
@@ -251,14 +251,14 @@ impl AiBrain {
     ) -> PlayerInputFrame {
         if self.active_move != Some(move_id) || self.plan.move_plan.is_none() {
             let spec = move_spec(move_id);
-            let wants_flash =
-                scoring::wants_critical_flash(spec.can_critical_flash(), self.level, &mut self.rng);
+            let wants_perfect =
+                scoring::wants_perfect_hit(spec.can_perfect_hit(), self.level, &mut self.rng);
             // The press is read one tick later, exactly on the first active tick.
-            let flash_tick = wants_flash.then(|| {
+            let perfect_tick = wants_perfect.then(|| {
                 execution::with_timing_error(spec.startup_ticks, self.level, &mut self.rng)
             });
             self.plan.move_plan = Some(scoring::plan_follow_up(
-                flash_tick,
+                perfect_tick,
                 self.level,
                 &mut self.rng,
             ));
@@ -266,15 +266,14 @@ impl AiBrain {
         }
         scoring::record_contact(&mut self.plan, contact);
 
-        let flash_due = self
-            .plan
-            .move_plan
-            .is_some_and(|plan| contact == AttackContact::Whiffed && plan.flash_tick == Some(tick));
-        if flash_due {
+        let perfect_due = self.plan.move_plan.is_some_and(|plan| {
+            contact == AttackContact::Whiffed && plan.perfect_tick == Some(tick)
+        });
+        if perfect_due {
             if let Some(plan) = &mut self.plan.move_plan {
-                plan.flash_tick = None;
+                plan.perfect_tick = None;
             }
-            return execution::press_critical_flash();
+            return execution::press_perfect_hit();
         }
 
         let follow_up_pending = self
@@ -312,7 +311,7 @@ impl AiBrain {
                 }
                 return self.execution.execute(
                     order,
-                    spec.critical_flash_charge.start,
+                    spec.perfect_hit_charge.start,
                     self.level,
                     &mut self.rng,
                 );

@@ -337,7 +337,7 @@ mod tests {
         },
         homing_dash_speed_scale: 1.0,
         sidestep_speed_scale: 1.0,
-        critical_flash_charge: TickWindow { start: 20, end: 22 },
+        perfect_hit_charge: TickWindow { start: 20, end: 22 },
         boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_B],
         ground_techniques: &SIX_ROUTES,
         ground_starters: &DEFAULT_GROUND_STARTERS,
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn brawler_and_tactician_p1_keyboard_and_gamepad_labels_match_tables() {
-        let brawler = fighter_spec(FighterArchetype::VesselBrawler);
+        let brawler = fighter_spec(FighterArchetype::Brawler);
         let kb = controls_for(brawler, bindings_for(FighterSlot::P1, false));
         assert_eq!(kb.basic[0].keys, "WASD");
         assert_eq!(kb.basic[1].keys, "Espacio");
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn changing_a_binding_table_entry_changes_the_control_row() {
-        let spec = fighter_spec(FighterArchetype::VesselBrawler);
+        let spec = fighter_spec(FighterArchetype::Brawler);
         let original = controls_for(spec, bindings_for(FighterSlot::P1, true));
 
         let mut custom_move = P1_MOVE_KEYS;

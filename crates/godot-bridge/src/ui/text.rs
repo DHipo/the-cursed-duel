@@ -30,7 +30,7 @@ pub fn fighter_panel_name(slot: FighterSlot, name: &str) -> String {
 #[must_use]
 pub const fn effect_name(id: EffectId) -> &'static str {
     match id {
-        EffectId::Zone => "ZONA",
+        EffectId::Momentum => "IMPULSO",
     }
 }
 
@@ -52,7 +52,7 @@ pub fn combo_hits(hits: u16) -> String {
 #[must_use]
 pub const fn callout(kind: CalloutKind) -> &'static str {
     match kind {
-        CalloutKind::CriticalFlash => "DESTELLO CRÍTICO",
+        CalloutKind::PerfectHit => "GOLPE PERFECTO",
         CalloutKind::GuardBroken => "GUARDIA ROTA",
         CalloutKind::InsufficientEnergy => "SIN ENERGÍA",
         CalloutKind::TechniqueBoosted => "TÉCNICA POTENCIADA",
@@ -344,8 +344,8 @@ pub const fn pause_menu_hint() -> &'static str {
 }
 
 #[must_use]
-pub const fn pause_critical_flash_tip() -> &'static str {
-    "Destello Crítico: pulsa ataque otra vez justo al impactar un golpe físico, o suelta Pesado en el destello."
+pub const fn pause_perfect_hit_tip() -> &'static str {
+    "Golpe perfecto: pulsa ataque otra vez justo al impactar un golpe físico, o suelta Pesado cuando se pone violeta."
 }
 
 #[must_use]
@@ -493,9 +493,9 @@ pub fn lab_action(slot: FighterSlot, fighter: &FighterState, is_human: bool) -> 
         ActionState::Attacking {
             move_id,
             tick,
-            critical_flash: true,
+            perfect_hit: true,
             ..
-        } => format!("DESTELLO {} f{tick}", move_id.label()),
+        } => format!("PERFECTO {} f{tick}", move_id.label()),
         ActionState::Attacking { move_id, tick, .. } => format!("{} f{tick}", move_id.label()),
         ActionState::Guarding { blockstun_ticks: 0 } => "Guardia".to_owned(),
         ActionState::Guarding { blockstun_ticks } => format!("Bloqueo ({blockstun_ticks}f)"),
@@ -587,10 +587,10 @@ fn lab_combat_event(event: CombatEvent) -> String {
                 )
             }
         }
-        CombatEvent::CriticalFlash {
+        CombatEvent::PerfectHit {
             attacker, damage, ..
         } => format!(
-            "{} DESTELLO CRÍTICO (-{damage} HP · ZONA)",
+            "{} GOLPE PERFECTO (-{damage} HP · IMPULSO)",
             side_tag(attacker)
         ),
         CombatEvent::DelayedDetonation {
@@ -636,17 +636,17 @@ mod tests {
     fn effect_formats_name_and_tenths_in_spanish() {
         assert_eq!(
             effect(EffectModel {
-                id: EffectId::Zone,
+                id: EffectId::Momentum,
                 tenths_left: 42,
             }),
-            "ZONA 4.2 s"
+            "IMPULSO 4.2 s"
         );
         assert_eq!(
             effect(EffectModel {
-                id: EffectId::Zone,
+                id: EffectId::Momentum,
                 tenths_left: 100,
             }),
-            "ZONA 10.0 s"
+            "IMPULSO 10.0 s"
         );
     }
 
@@ -659,7 +659,7 @@ mod tests {
     #[test]
     fn every_callout_matches_expected_spanish_copy() {
         let cases = [
-            (CalloutKind::CriticalFlash, "DESTELLO CRÍTICO"),
+            (CalloutKind::PerfectHit, "GOLPE PERFECTO"),
             (CalloutKind::GuardBroken, "GUARDIA ROTA"),
             (CalloutKind::InsufficientEnergy, "SIN ENERGÍA"),
             (CalloutKind::TechniqueBoosted, "TÉCNICA POTENCIADA"),
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn announcement_formats_every_phase_and_pause() {
-        let brawler = FighterArchetype::VesselBrawler;
+        let brawler = FighterArchetype::Brawler;
         let tactician = FighterArchetype::ArcaneZoner;
         let cases = [
             (AnnouncementModel::Paused, "PAUSA"),
@@ -690,7 +690,7 @@ mod tests {
                         archetype: brawler,
                     },
                 },
-                "KO  ·  GANA J1  ·  Vessel Brawler",
+                "KO  ·  GANA J1  ·  Brawler",
             ),
             (
                 AnnouncementModel::RoundOver {
@@ -721,7 +721,7 @@ mod tests {
                     slot: FighterSlot::P1,
                     archetype: brawler,
                 },
-                "GANA J1  ·  Vessel Brawler  ·  F4 revancha",
+                "GANA J1  ·  Brawler  ·  F4 revancha",
             ),
         ];
         for (ann, expected) in cases {
@@ -731,14 +731,14 @@ mod tests {
 
     #[test]
     fn mirror_match_tags_sides_in_panels_and_announcements_but_not_notices() {
-        let brawler = FighterArchetype::VesselBrawler;
+        let brawler = FighterArchetype::Brawler;
         assert_eq!(
             fighter_panel_name(FighterSlot::P1, brawler.label()),
-            "J1 · Vessel Brawler"
+            "J1 · Brawler"
         );
         assert_eq!(
             fighter_panel_name(FighterSlot::P2, brawler.label()),
-            "J2 · Vessel Brawler"
+            "J2 · Brawler"
         );
         assert_eq!(
             announcement(AnnouncementModel::RoundOver {
@@ -748,7 +748,7 @@ mod tests {
                     archetype: brawler,
                 },
             }),
-            "KO  ·  GANA J1  ·  Vessel Brawler"
+            "KO  ·  GANA J1  ·  Brawler"
         );
         assert_eq!(
             announcement(AnnouncementModel::RoundOver {
@@ -758,18 +758,18 @@ mod tests {
                     archetype: brawler,
                 },
             }),
-            "KO  ·  GANA J2  ·  Vessel Brawler"
+            "KO  ·  GANA J2  ·  Brawler"
         );
         assert_eq!(
             announcement(AnnouncementModel::MatchOver {
                 slot: FighterSlot::P2,
                 archetype: brawler,
             }),
-            "GANA J2  ·  Vessel Brawler  ·  F4 revancha"
+            "GANA J2  ·  Brawler  ·  F4 revancha"
         );
         assert_eq!(
             lab_event(LabEvent::MatchupChanged(brawler, brawler)),
-            "Vessel Brawler contra Vessel Brawler"
+            "Brawler contra Brawler"
         );
     }
 

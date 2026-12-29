@@ -29,7 +29,7 @@ pub enum MoveId {
     AirRush1,
     AirRush2,
     AirSmashDown,
-    // Vessel Brawler signature techniques
+    // Brawler signature techniques
     EchoSlab,
     ShockwaveSlam,
     // Arcane Tactician signature techniques
@@ -63,10 +63,10 @@ impl MoveId {
         move_spec(self).label
     }
 
-    /// Only physical strikes can become a timed Critical Flash; energy techniques cannot.
+    /// Only physical strikes can become a timed Perfect Hit; energy techniques cannot.
     #[must_use]
-    pub const fn can_critical_flash(self) -> bool {
-        move_spec(self).can_critical_flash()
+    pub const fn can_perfect_hit(self) -> bool {
+        move_spec(self).can_perfect_hit()
     }
 }
 
@@ -130,7 +130,7 @@ pub struct MeleeStrike {
     pub charged_hitstop_ticks: u16,
     pub blockstun_ticks: u16,
     pub energy_gain_on_hit: u16,
-    pub can_critical_flash: bool,
+    pub can_perfect_hit: bool,
     pub guard_break: GuardBreak,
     pub reaction: HitReaction,
 }
@@ -393,9 +393,9 @@ impl MoveSpec {
     }
 
     #[must_use]
-    pub const fn can_critical_flash(&self) -> bool {
+    pub const fn can_perfect_hit(&self) -> bool {
         match &self.payload {
-            MovePayload::Melee(strike) => strike.can_critical_flash,
+            MovePayload::Melee(strike) => strike.can_perfect_hit,
             MovePayload::Projectile(_) | MovePayload::Movement => false,
         }
     }

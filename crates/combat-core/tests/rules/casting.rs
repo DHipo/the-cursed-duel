@@ -15,7 +15,7 @@ fn cast_primary(
     presses: &[(u16, BoostKeys)],
 ) -> (ArenaSimulation, CastPower, u16) {
     let mut sim = ArenaSimulation::default_duel();
-    sim.set_archetypes(arch, FighterArchetype::VesselBrawler);
+    sim.set_archetypes(arch, FighterArchetype::Brawler);
     let _ = sim.step(p1_only(PRIMARY));
     let mut tick = 1;
     while matches!(sim.p1().action, ActionState::Casting { .. }) {
@@ -58,10 +58,7 @@ fn caster_keeps_walking_while_casting() {
 
 #[test]
 fn each_fighter_boosts_with_its_own_key_sequence() {
-    for arch in [
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    ] {
+    for arch in [FighterArchetype::Brawler, FighterArchetype::ArcaneZoner] {
         let [first, second] = arch.boost_sequence();
         let (_, power, _) = cast_primary(arch, &[(FIRST, first)]);
         assert_eq!(power, CastPower::Boosted);
@@ -71,7 +68,7 @@ fn each_fighter_boosts_with_its_own_key_sequence() {
         assert_eq!(ticks, SECOND, "a completed sequence releases immediately");
     }
     assert_ne!(
-        FighterArchetype::VesselBrawler.boost_sequence(),
+        FighterArchetype::Brawler.boost_sequence(),
         FighterArchetype::ArcaneZoner.boost_sequence()
     );
 }
@@ -127,7 +124,7 @@ fn full_power_scales_projectile_damage_and_size() {
 #[test]
 fn power_scales_melee_technique_damage() {
     let mut sim = close_range_duel();
-    let [first, _] = FighterArchetype::VesselBrawler.boost_sequence();
+    let [first, _] = FighterArchetype::Brawler.boost_sequence();
     let _ = sim.step(p1_only(PlayerInputFrame {
         technique_down: true,
         heavy_just_pressed: true,
@@ -148,7 +145,7 @@ fn expected_boost_matches_last_accepted_tick_of_each_window() {
     let [first, second] = arch.boost_sequence();
 
     let mut unboosted = ArenaSimulation::default_duel();
-    unboosted.set_archetypes(arch, FighterArchetype::VesselBrawler);
+    unboosted.set_archetypes(arch, FighterArchetype::Brawler);
     let _ = unboosted.step(p1_only(PRIMARY));
     step_n(
         &mut unboosted,
@@ -160,7 +157,7 @@ fn expected_boost_matches_last_accepted_tick_of_each_window() {
     assert_eq!(unboosted.p1().expected_boost(), None);
 
     let mut sim = ArenaSimulation::default_duel();
-    sim.set_archetypes(arch, FighterArchetype::VesselBrawler);
+    sim.set_archetypes(arch, FighterArchetype::Brawler);
     let _ = sim.step(p1_only(PRIMARY));
     let mut missed = false;
     while let ActionState::Casting { tick, .. } = sim.p1().action {
@@ -196,11 +193,8 @@ fn expected_boost_matches_last_accepted_tick_of_each_window() {
 
 #[test]
 fn full_power_echo_slab_scales_both_impact_and_delayed_echo_damage() {
-    let mut sim = close_range_with(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
-    let [first, second] = FighterArchetype::VesselBrawler.boost_sequence();
+    let mut sim = close_range_with(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
+    let [first, second] = FighterArchetype::Brawler.boost_sequence();
     let _ = sim.step(p1_only(PRIMARY));
     let mut tick = 1;
     while matches!(sim.p1().action, ActionState::Casting { .. }) {

@@ -67,14 +67,14 @@ const AIR_STARTER_GAP_REASON: &str =
 
 const KNOWN_GAPS: &[KnownGap] = &[
     KnownGap {
-        fighter: FighterArchetype::VesselBrawler,
+        fighter: FighterArchetype::Brawler,
         source: RouteSource::Air,
         trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::HEAVY)),
         target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirSmashDown)),
         reason: AIR_STARTER_GAP_REASON,
     },
     KnownGap {
-        fighter: FighterArchetype::VesselBrawler,
+        fighter: FighterArchetype::Brawler,
         source: RouteSource::Air,
         trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::LIGHT)),
         target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirRush1)),
