@@ -23,3 +23,6 @@ godot/build/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Local agent scratch plans
+/docs/superpowers/
