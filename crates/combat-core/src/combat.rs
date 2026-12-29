@@ -1,8 +1,10 @@
 use glam::Vec3;
 
+use crate::casting::{CAST_TICKS, CastPower, CastProgress};
 use crate::input::FighterSlot;
 use crate::locomotion::LocomotionState;
 use crate::moves::{MoveId, move_spec};
+use crate::projectiles::MAX_ACTIVE_PROJECTILES;
 
 /// Outcome of the current attacking move, governing which cancel routes open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -10,6 +12,34 @@ pub enum AttackContact {
     Whiffed,
     Blocked,
     HitConfirmed,
+}
+
+/// Follow-up press tracking while an attack has not connected yet.
+/// A second press before impact forfeits the flash, so mashing never pays off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FlashTiming {
+    Waiting,
+    PressedAt(u16),
+    Forfeited,
+}
+
+impl FlashTiming {
+    #[must_use]
+    pub const fn after_press(self, tick: u16) -> Self {
+        match self {
+            Self::Waiting => Self::PressedAt(tick),
+            Self::PressedAt(_) | Self::Forfeited => Self::Forfeited,
+        }
+    }
+
+    /// Returns `true` when the single press happened within `window` ticks ending on impact.
+    #[must_use]
+    pub const fn hits_window(self, impact_tick: u16, window: u16) -> bool {
+        match self {
+            Self::PressedAt(pressed) => impact_tick.saturating_sub(pressed) < window,
+            Self::Waiting | Self::Forfeited => false,
+        }
+    }
 }
 
 /// Qualitative hitstun reaction state for visual feedback and landing/wall transitions.
@@ -28,8 +58,11 @@ pub enum HitstunKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ActionState {
     Locomotion(LocomotionState),
-    ChargingEnergy {
-        ticks_held: u16,
+    /// Mobile technique cast; any hit replaces this state and loses the technique.
+    Casting {
+        move_id: MoveId,
+        tick: u16,
+        progress: CastProgress,
     },
     ChargingHeavy {
         move_id: MoveId,
@@ -40,6 +73,8 @@ pub enum ActionState {
         tick: u16,
         charged: bool,
         critical_flash: bool,
+        flash_timing: FlashTiming,
+        power: CastPower,
         contact: AttackContact,
     },
     Guarding {
@@ -56,9 +91,31 @@ pub enum ActionState {
     Knockdown {
         ticks_left: u16,
     },
+    /// Terminal state at 0 HP; only a reset brings the fighter back.
+    KnockedOut,
 }
 
 impl ActionState {
+    /// First tick of a freshly started move.
+    #[must_use]
+    pub const fn attack(move_id: MoveId) -> Self {
+        Self::technique(move_id, CastPower::Base)
+    }
+
+    /// First tick of a technique released with the given power.
+    #[must_use]
+    pub const fn technique(move_id: MoveId, power: CastPower) -> Self {
+        Self::Attacking {
+            move_id,
+            tick: 1,
+            charged: false,
+            critical_flash: false,
+            flash_timing: FlashTiming::Waiting,
+            power,
+            contact: AttackContact::Whiffed,
+        }
+    }
+
     /// Returns the inner locomotion state when the fighter is not locked in a combat action.
     #[must_use]
     pub const fn as_locomotion(self) -> Option<LocomotionState> {
@@ -71,7 +128,10 @@ impl ActionState {
     /// Returns `true` when the fighter is currently invulnerable to incoming hitboxes.
     #[must_use]
     pub const fn is_invulnerable(self) -> bool {
-        matches!(self, Self::Vanish { .. } | Self::Knockdown { .. })
+        matches!(
+            self,
+            Self::Vanish { .. } | Self::Knockdown { .. } | Self::KnockedOut
+        )
     }
 
     /// Returns `true` when at least one cancel route on the active attack is currently open.
@@ -86,36 +146,25 @@ impl ActionState {
         else {
             return false;
         };
-        let spec = move_spec(move_id);
-        spec.cancel_routes.iter().any(|route| {
-            tick >= route.start_tick
-                && tick <= route.end_tick
-                && match route.condition {
-                    crate::moves::CancelCondition::Always => true,
-                    crate::moves::CancelCondition::OnHitOrBlock => {
-                        matches!(
-                            contact,
-                            AttackContact::HitConfirmed | AttackContact::Blocked
-                        )
-                    }
-                    crate::moves::CancelCondition::OnHit => {
-                        matches!(contact, AttackContact::HitConfirmed)
-                    }
-                }
-        })
+        move_spec(move_id)
+            .cancel_routes
+            .iter()
+            .any(|route| route.is_open(tick, contact))
     }
 
     /// Remaining committed ticks before the fighter returns to neutral control.
     #[must_use]
     pub const fn busy_ticks_remaining(self) -> u16 {
         match self {
-            Self::Locomotion(LocomotionState::GroundedFree | LocomotionState::Airborne { .. }) => 0,
+            Self::Locomotion(LocomotionState::GroundedFree | LocomotionState::Airborne { .. })
+            | Self::KnockedOut => 0,
             Self::Locomotion(
                 LocomotionState::Sidestep { ticks_left, .. }
                 | LocomotionState::HomingDash { ticks_left }
                 | LocomotionState::DashRecovery { ticks_left },
             ) => ticks_left,
-            Self::ChargingEnergy { .. } | Self::ChargingHeavy { .. } => 1,
+            Self::Casting { tick, .. } => CAST_TICKS.saturating_sub(tick),
+            Self::ChargingHeavy { .. } => 1,
             Self::Attacking { move_id, tick, .. } => {
                 move_spec(move_id).total_ticks().saturating_sub(tick)
             }
@@ -169,6 +218,13 @@ pub enum CombatEvent {
         required: u16,
         current: u16,
     },
+    CastBoosted {
+        caster: FighterSlot,
+        power: CastPower,
+    },
+    BoostMissed {
+        caster: FighterSlot,
+    },
     HitLanded {
         attacker: FighterSlot,
         defender: FighterSlot,
@@ -203,11 +259,15 @@ pub enum CombatEvent {
     Clashed,
 }
 
+/// Upper bound of events in one tick: 6 per fighter plus one per projectile.
+pub const MAX_EVENTS_PER_TICK: usize = 12 + MAX_ACTIVE_PROJECTILES;
+
 /// Zero-allocation fixed-capacity event buffer returned from `ArenaSimulation::step`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CombatEvents {
-    items: [Option<CombatEvent>; 8],
+    items: [Option<CombatEvent>; MAX_EVENTS_PER_TICK],
     len: usize,
+    dropped: usize,
 }
 
 impl CombatEvents {
@@ -215,7 +275,15 @@ impl CombatEvents {
         if self.len < self.items.len() {
             self.items[self.len] = Some(event);
             self.len += 1;
+        } else {
+            self.dropped += 1;
         }
+    }
+
+    /// Events that did not fit. Anything above zero means `MAX_EVENTS_PER_TICK` is too small.
+    #[must_use]
+    pub const fn dropped(&self) -> usize {
+        self.dropped
     }
 
     #[must_use]

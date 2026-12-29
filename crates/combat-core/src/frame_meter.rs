@@ -33,7 +33,7 @@ impl FrameStateKind {
         match fighter.action {
             ActionState::Locomotion(LocomotionState::GroundedFree) => Self::Neutral,
             ActionState::Locomotion(_) => Self::Movement,
-            ActionState::ChargingEnergy { .. } | ActionState::ChargingHeavy { .. } => Self::Charge,
+            ActionState::Casting { .. } | ActionState::ChargingHeavy { .. } => Self::Charge,
             ActionState::Attacking { move_id, tick, .. } => {
                 if fighter.action.has_open_cancel_window() {
                     Self::CancelWindow
@@ -55,7 +55,9 @@ impl FrameStateKind {
                     Self::Guard
                 }
             }
-            ActionState::Vanish { .. } | ActionState::Knockdown { .. } => Self::Invulnerable,
+            ActionState::Vanish { .. }
+            | ActionState::Knockdown { .. }
+            | ActionState::KnockedOut => Self::Invulnerable,
             ActionState::Hitstun { .. } => Self::Hitstun,
         }
     }

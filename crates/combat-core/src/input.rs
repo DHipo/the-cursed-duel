@@ -1,5 +1,7 @@
 use glam::Vec2;
 
+use crate::casting::BoostKeys;
+
 /// Identifies one of the two combatants in a 1v1 duel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FighterSlot {
@@ -67,7 +69,9 @@ pub struct PlayerInputFrame {
     pub heavy_down: bool,
     pub guard_just_pressed: bool,
     pub guard_down: bool,
-    pub charge_down: bool,
+    /// Held modifier that turns Light/Heavy into techniques.
+    pub technique_down: bool,
+    pub boost_just_pressed: BoostKeys,
 }
 
 impl PlayerInputFrame {
@@ -80,7 +84,8 @@ impl PlayerInputFrame {
         heavy_down: false,
         guard_just_pressed: false,
         guard_down: false,
-        charge_down: false,
+        technique_down: false,
+        boost_just_pressed: BoostKeys::NONE,
     };
 }
 

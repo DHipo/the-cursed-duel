@@ -1,3 +1,4 @@
+use crate::casting::{BoostKeys, TickWindow};
 use crate::moves::MoveId;
 
 /// Maximum energy reserve per combatant.
@@ -6,8 +7,14 @@ pub const MAX_ENERGY: u16 = 1000;
 /// Starting energy at match start / reset.
 pub const STARTING_ENERGY: u16 = 300;
 
-/// Energy gained per tick while actively holding Charge (`Q` / `C` / `LT`).
-pub const ENERGY_CHARGE_PER_TICK: u16 = 8;
+/// Ticks between passive energy regeneration pulses.
+pub const ENERGY_REGEN_INTERVAL_TICKS: u32 = 16;
+
+/// Energy granted by each passive regeneration pulse (15 per second).
+pub const ENERGY_REGEN_AMOUNT: u16 = 4;
+
+/// Energy granted to a defender for blocking a melee hit.
+pub const BLOCK_ENERGY_GAIN: u16 = 15;
 
 /// Energy cost for a Just-Frame or stun-cancel Vanish.
 pub const VANISH_ENERGY_COST: u16 = 150;
@@ -15,8 +22,17 @@ pub const VANISH_ENERGY_COST: u16 = 150;
 /// Duration (ticks) of the Awakened Zone buff triggered by a Critical Flash (10 s at 60 Hz).
 pub const AWAKENED_DURATION_TICKS: u16 = 600;
 
-/// Flat damage dealt by a Just-Frame Critical Flash strike.
+/// Damage of a Critical Flash released from a charged `HeavySmash`, and the ceiling for timed ones.
 pub const CRITICAL_FLASH_DAMAGE: u16 = 245;
+
+/// Ticks up to and including impact in which a follow-up press turns a normal hit critical (50 ms).
+pub const CRITICAL_FLASH_BASE_WINDOW: u16 = 3;
+
+/// Extra window ticks granted by each Critical Flash landed during the current Awakened Zone.
+pub const CRITICAL_FLASH_WINDOW_STEP: u16 = 2;
+
+/// Widest possible Critical Flash window (~116 ms).
+pub const CRITICAL_FLASH_MAX_WINDOW: u16 = 7;
 
 /// Hitstop freeze duration (ticks) on a Critical Flash impact.
 pub const CRITICAL_FLASH_HITSTOP_TICKS: u16 = 18;
@@ -30,7 +46,7 @@ pub const WALL_SLAM_SPEED_THRESHOLD: f32 = 8.0;
 /// Bonus damage dealt when a knocked-back fighter slams into the arena wall.
 pub const WALL_SLAM_BONUS_DAMAGE: u16 = 35;
 
-/// Signature technique button slots triggered via `Charge + Light` or `Charge + Heavy`.
+/// Signature technique slots triggered via `Technique + Light` or `Technique + Heavy`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TechniqueSlot {
     Primary,
@@ -46,53 +62,132 @@ pub enum FighterArchetype {
     ArcaneZoner,
 }
 
+/// One signature technique and what it costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TechniqueSpec {
+    pub move_id: MoveId,
+    pub energy_cost: u16,
+}
+
+/// Everything that makes one fighter different from another. To add a fighter: a new variant,
+/// one of these, and its entry in [`FighterArchetype::ALL`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FighterSpec {
+    /// Display name for the telemetry HUD.
+    pub label: &'static str,
+    pub homing_dash_speed_scale: f32,
+    pub sidestep_speed_scale: f32,
+    /// Charge ticks on which releasing `HeavySmash` lands a Critical Flash. The rest of the full
+    /// charge only breaks guards.
+    pub critical_flash_charge: TickWindow,
+    /// Keys that boost a cast, in order: an easy one first, then one away from the movement keys.
+    pub boost_sequence: [BoostKeys; 2],
+    pub primary: TechniqueSpec,
+    pub secondary: TechniqueSpec,
+    /// How often an AI playing this fighter casts when a technique is available.
+    pub technique_bias_percent: u32,
+    /// How often an AI playing this fighter backs off instead of attacking at close range.
+    pub retreat_percent: u32,
+}
+
+const VESSEL_BRAWLER: FighterSpec = FighterSpec {
+    label: "Vessel Brawler",
+    homing_dash_speed_scale: 1.10,
+    sidestep_speed_scale: 1.00,
+    critical_flash_charge: TickWindow { start: 20, end: 22 },
+    boost_sequence: [BoostKeys::NEAR_B, BoostKeys::FAR_B],
+    primary: TechniqueSpec {
+        move_id: MoveId::EchoSlab,
+        energy_cost: 200,
+    },
+    secondary: TechniqueSpec {
+        move_id: MoveId::ShockwaveSlam,
+        energy_cost: 280,
+    },
+    technique_bias_percent: 25,
+    retreat_percent: 5,
+};
+
+const ARCANE_ZONER: FighterSpec = FighterSpec {
+    label: "Arcane Tactician",
+    homing_dash_speed_scale: 1.00,
+    sidestep_speed_scale: 1.12,
+    critical_flash_charge: TickWindow { start: 21, end: 22 },
+    boost_sequence: [BoostKeys::NEAR_A, BoostKeys::FAR_A],
+    primary: TechniqueSpec {
+        move_id: MoveId::GravityPullOrb,
+        energy_cost: 220,
+    },
+    secondary: TechniqueSpec {
+        move_id: MoveId::RepulsorBlast,
+        energy_cost: 280,
+    },
+    technique_bias_percent: 60,
+    retreat_percent: 20,
+};
+
+/// Returns the static data of a fighter.
+#[must_use]
+pub const fn fighter_spec(archetype: FighterArchetype) -> &'static FighterSpec {
+    match archetype {
+        FighterArchetype::VesselBrawler => &VESSEL_BRAWLER,
+        FighterArchetype::ArcaneZoner => &ARCANE_ZONER,
+    }
+}
+
 impl FighterArchetype {
+    /// Every playable fighter, in selection order.
+    pub const ALL: [Self; 2] = [Self::VesselBrawler, Self::ArcaneZoner];
+
     /// Human-readable display label for telemetry HUD rendering.
     #[must_use]
     pub const fn label(self) -> &'static str {
-        match self {
-            Self::VesselBrawler => "Vessel Brawler",
-            Self::ArcaneZoner => "Arcane Tactician",
-        }
+        fighter_spec(self).label
     }
 
-    /// Homing dash speed multiplier distinguishing rushdown vs control archetypes.
-    #[must_use]
-    pub const fn homing_dash_speed_scale(self) -> f32 {
-        match self {
-            Self::VesselBrawler => 1.10,
-            Self::ArcaneZoner => 1.00,
-        }
-    }
-
-    /// Sidestep speed multiplier distinguishing agile spacing archetypes.
-    #[must_use]
-    pub const fn sidestep_speed_scale(self) -> f32 {
-        match self {
-            Self::VesselBrawler => 1.00,
-            Self::ArcaneZoner => 1.12,
-        }
-    }
-
-    /// Just-Frame `HeavySmash` release window that triggers a Critical Flash.
-    /// Regular full guard-break starts at tick 16 (`16..=19` and `23..=28` remain normal guard-break).
     #[must_use]
     pub const fn is_critical_flash_charge(self, charge_ticks: u16) -> bool {
-        match self {
-            Self::VesselBrawler => charge_ticks >= 20 && charge_ticks <= 22,
-            Self::ArcaneZoner => charge_ticks >= 21 && charge_ticks <= 22,
-        }
+        fighter_spec(self)
+            .critical_flash_charge
+            .contains(charge_ticks)
+    }
+
+    #[must_use]
+    pub const fn boost_sequence(self) -> [BoostKeys; 2] {
+        fighter_spec(self).boost_sequence
     }
 
     /// Returns `(move_id, base_energy_cost)` for a signature technique slot.
     #[must_use]
     pub const fn technique_move(self, slot: TechniqueSlot) -> (MoveId, u16) {
-        match (self, slot) {
-            (Self::VesselBrawler, TechniqueSlot::Primary) => (MoveId::DivergentPalm, 200),
-            (Self::VesselBrawler, TechniqueSlot::Secondary) => (MoveId::ShockwaveSlam, 280),
-            (Self::ArcaneZoner, TechniqueSlot::Primary) => (MoveId::GravityPullOrb, 220),
-            (Self::ArcaneZoner, TechniqueSlot::Secondary) => (MoveId::RepulsorBlast, 280),
-        }
+        let spec = fighter_spec(self);
+        let technique = match slot {
+            TechniqueSlot::Primary => spec.primary,
+            TechniqueSlot::Secondary => spec.secondary,
+        };
+        (technique.move_id, technique.energy_cost)
+    }
+}
+
+/// Critical Flash window after landing `stacks` flashes in the current Awakened Zone.
+#[must_use]
+pub const fn critical_flash_window(stacks: u8) -> u16 {
+    let window = CRITICAL_FLASH_BASE_WINDOW + stacks as u16 * CRITICAL_FLASH_WINDOW_STEP;
+    if window > CRITICAL_FLASH_MAX_WINDOW {
+        CRITICAL_FLASH_MAX_WINDOW
+    } else {
+        window
+    }
+}
+
+/// Damage of a normal hit upgraded to a timed Critical Flash: double, up to the charged ceiling.
+#[must_use]
+pub const fn timed_flash_damage(normal_damage: u16) -> u16 {
+    let doubled = normal_damage.saturating_mul(2);
+    if doubled > CRITICAL_FLASH_DAMAGE {
+        CRITICAL_FLASH_DAMAGE
+    } else {
+        doubled
     }
 }
 
@@ -115,3 +210,6 @@ pub const fn scale_energy_gain(base_gain: u16, awakened: bool) -> u16 {
         base_gain
     }
 }
+
+#[cfg(test)]
+mod tests;

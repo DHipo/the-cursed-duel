@@ -1,7 +1,8 @@
 use glam::{Vec2, Vec3};
 
 use crate::DT_SECONDS;
-use crate::archetype::{FighterArchetype, STARTING_ENERGY};
+use crate::archetype::{FighterArchetype, STARTING_ENERGY, fighter_spec};
+use crate::casting::BoostKeys;
 use crate::combat::{ActionState, ActiveHitbox};
 use crate::config::FighterPhysicsConfig;
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
@@ -45,6 +46,8 @@ pub struct FighterState {
     pub hp: u16,
     pub energy: u16,
     pub awakened_ticks: u16,
+    /// Critical Flashes landed during the current Awakened Zone; each one widens the next window.
+    pub flash_stacks: u8,
     pub pending_echo: Option<DelayedEcho>,
     pub hitstop_ticks: u16,
     pub vanish_cooldown_ticks: u16,
@@ -68,6 +71,7 @@ impl FighterState {
             hp: DEFAULT_MAX_HP,
             energy: STARTING_ENERGY,
             awakened_ticks: 0,
+            flash_stacks: 0,
             pending_echo: None,
             hitstop_ticks: 0,
             vanish_cooldown_ticks: 0,
@@ -84,7 +88,13 @@ impl FighterState {
     /// Returns the world-space active hitbox sphere when the current move is in active frames.
     #[must_use]
     pub fn active_hitbox(&self) -> Option<ActiveHitbox> {
-        let ActionState::Attacking { move_id, tick, .. } = self.action else {
+        let ActionState::Attacking {
+            move_id,
+            tick,
+            power,
+            ..
+        } = self.action
+        else {
             return None;
         };
         let spec = move_spec(move_id);
@@ -99,8 +109,23 @@ impl FighterState {
         );
         Some(ActiveHitbox {
             center,
-            radius: spec.hitbox_radius,
+            radius: spec.hitbox_radius * power.radius_scale(),
         })
+    }
+
+    /// Boost key the current cast will accept on the next tick, if any.
+    #[must_use]
+    pub fn expected_boost(&self) -> Option<BoostKeys> {
+        let ActionState::Casting { tick, progress, .. } = self.action else {
+            return None;
+        };
+        progress.expected_key(self.archetype, tick.saturating_add(1))
+    }
+
+    /// Returns `true` once the fighter has no health left, even while still falling from the hit.
+    #[must_use]
+    pub const fn is_knocked_out(&self) -> bool {
+        self.hp == 0
     }
 
     /// Returns `true` while the fighter cannot be struck by incoming hitboxes.
@@ -251,7 +276,8 @@ fn advance_non_free_state(
                 StepDirection::Right => right_xz,
                 StepDirection::Back => -fwd_xz,
             };
-            let vel_xz = dir_vec * (cfg.sidestep_speed * fighter.archetype.sidestep_speed_scale());
+            let vel_xz = dir_vec
+                * (cfg.sidestep_speed * fighter_spec(fighter.archetype).sidestep_speed_scale);
             fighter.position.x += vel_xz.x * DT_SECONDS;
             fighter.position.z += vel_xz.y * DT_SECONDS;
             fighter.position.y = 0.0;
@@ -281,7 +307,8 @@ fn advance_non_free_state(
                 };
             }
 
-            let dash_speed = cfg.homing_dash_speed * fighter.archetype.homing_dash_speed_scale();
+            let dash_speed =
+                cfg.homing_dash_speed * fighter_spec(fighter.archetype).homing_dash_speed_scale;
             let raw_step = dash_speed * DT_SECONDS;
             let max_step = (dist_xz - cfg.homing_dash_stop_distance).max(0.0);
             let step = raw_step.min(max_step);
