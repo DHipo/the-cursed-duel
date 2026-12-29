@@ -15,21 +15,21 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
 ## Development Roadmap
 
 1. **Stage 1.1 — Grounded 3D Arena & Lock-On Camera (Greybox)** ✅
-   Lock-on movement, orbital strafe, single-button BT3 dash/sidestep, jump/air drift, symmetric pushboxes, circular arena clamping, wall-aware over-the-shoulder camera, procedural greybox visuals, and live telemetry/frame-stepper HUD.
-2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)** *(next)*
-   Input ring buffer, Rush/Smash branching strings, guard, vanish, hitstop, hitboxes/hurtboxes debug view, and frame meter.
-3. **Stage 1.3 — Energy System & 2 Asymmetric Kits**
+   Lock-on movement, orbital strafe, single-button BT3 dash/sidestep, jump/air drift, symmetric pushboxes, circular arena clamping, wall-aware over-the-shoulder camera, and procedural greybox visuals.
+2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)** ✅
+   16-tick input ring buffer (frozen during hitstop), Rush/Smash/Air branching cancel DAG (`Rush1→2→3→Finisher`, hold-chargeable `HeavySmash`, `LiftStrike→AirPursuit→AirRush/AirSmashDown`, `SweepKick`), front guard vs back-attack bypass, guard-breaking charged heavies, Just-Frame/stun-cancel Vanish with cooldown, symmetric Clash, 3D hitbox spheres, P2 Training Dummy modes (`F2`), and 60-tick color-coded Frame Meter.
+3. **Stage 1.3 — Energy System & 2 Asymmetric Kits** *(next)*
    Resource economy, special techniques, and timing-based critical strikes.
-4. **Stage 2+ — Character Select, Start Menu, Audio & Polish**
+4. **Stage 2+ — Character Select, Start Menu, Audio, AI & Polish**
 
-### Stage 1.1 Greybox Controls
+### Stage 1.2 Controls
 
-| Actor | Move (Lock-On Relative) | Jump | Dash / Directional Step |
-| :--- | :--- | :--- | :--- |
-| **P1** | `WASD` / Pad 0 Left Stick | `Space` / Pad 0 `A` | `Shift` / Pad 0 `B` or `RB` |
-| **P2** | `Arrows` or `IJKL` / Pad 1 Left Stick | `Enter` or `U` / Pad 1 `A` | `O` / Pad 1 `B` or `RB` |
+| Actor | Move (Lock-On) | Jump | Dash / Step | Light | Heavy (tap / hold) | Guard / Vanish |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` |
+| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` |
 
-Lab hotkeys: `F1` toggle pause, `.` advance **1 exact tick (1/60s)**, `R` reset arena.
+Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` cycle P2 (`Dummy: Stand` / `Dummy: Auto-Guard` / `Manual 2P`) · `R` reset arena.
 
 ## Local Setup
 
