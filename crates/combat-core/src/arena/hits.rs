@@ -2,19 +2,18 @@
 
 use glam::{Vec2, Vec3};
 
-use super::gain_energy;
 use super::movement::clamp_fighter_to_arena;
 use super::vanish::try_just_frame_vanish;
-use crate::archetype::{
-    AWAKENED_DURATION_TICKS, BLOCK_ENERGY_GAIN, CRITICAL_FLASH_DAMAGE,
-    CRITICAL_FLASH_ENERGY_REFUND, CRITICAL_FLASH_HITSTOP_TICKS, MAX_ENERGY, critical_flash_window,
-    timed_flash_damage,
-};
 use crate::combat::{
     ActionState, AttackContact, CombatEvent, CombatEvents, HitstunKind,
     sphere_hits_vertical_capsule,
 };
 use crate::config::{FighterPhysicsConfig, SimConfig};
+use crate::economy::{
+    BLOCK_ENERGY_GAIN, CRITICAL_FLASH_DAMAGE, CRITICAL_FLASH_ENERGY_REFUND,
+    CRITICAL_FLASH_HITSTOP_TICKS, critical_flash_window, timed_flash_damage,
+};
+use crate::effects::EffectId;
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
 use crate::moves::{GuardBreak, HitReaction, move_spec};
@@ -155,13 +154,14 @@ fn apply_single_attack(
     } else {
         power.scale_damage(strike.base_damage)
     };
-    let damage = if charged_flash {
+    let base_damage = if charged_flash {
         CRITICAL_FLASH_DAMAGE
     } else if timed_flash {
         timed_flash_damage(normal_damage)
     } else {
         normal_damage
     };
+    let damage = defender.incoming_damage(attacker.outgoing_damage(base_damage));
 
     // 2. Super-armor startup absorption (e.g., Brawler ShockwaveSlam).
     if let ActionState::Attacking {
@@ -207,7 +207,7 @@ fn apply_single_attack(
         // A blocked hit never flashes, so it keeps the move's ordinary hitstop.
         attacker.hitstop_ticks = strike.hitstop_ticks;
         defender.hitstop_ticks = strike.hitstop_ticks;
-        gain_energy(defender, BLOCK_ENERGY_GAIN);
+        defender.gain_energy(BLOCK_ENERGY_GAIN);
         events.push(CombatEvent::AttackBlocked {
             attacker: attacker_slot,
             defender: defender_slot,
@@ -222,15 +222,15 @@ fn apply_single_attack(
     attacker.hitstop_ticks = hitstop;
     defender.hitstop_ticks = hitstop;
 
-    gain_energy(attacker, strike.energy_gain_on_hit);
+    attacker.gain_energy(strike.energy_gain_on_hit);
 
     if critical_flash {
-        attacker.awakened_ticks = AWAKENED_DURATION_TICKS;
+        attacker.apply_effect(EffectId::Zone);
         attacker.flash_stacks = attacker.flash_stacks.saturating_add(1);
         attacker.energy = attacker
             .energy
             .saturating_add(CRITICAL_FLASH_ENERGY_REFUND)
-            .min(MAX_ENERGY);
+            .min(attacker.stats().max_energy);
     }
 
     let push_dir = resolve_lock_on_xz(attacker.position, defender.position, attacker.facing);

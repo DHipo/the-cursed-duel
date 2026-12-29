@@ -47,54 +47,46 @@ impl P2ControlMode {
     }
 }
 
-/// Pre-Stage 2 matchup selector toggled via `F3` so both asymmetric kits can be tested on P1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MatchupPreset {
-    #[default]
-    BrawlerVsZoner,
-    ZonerVsBrawler,
-    BrawlerMirror,
-    ZonerMirror,
+/// Matchup selector toggled via `F3`, cycling through every ordered pair of
+/// [`FighterArchetype::ALL`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MatchupPreset {
+    p1: FighterArchetype,
+    p2: FighterArchetype,
+}
+
+impl Default for MatchupPreset {
+    fn default() -> Self {
+        let all = FighterArchetype::ALL;
+        Self {
+            p1: all[0],
+            p2: all[1 % all.len()],
+        }
+    }
 }
 
 impl MatchupPreset {
     #[must_use]
-    pub const fn next(self) -> Self {
-        match self {
-            Self::BrawlerVsZoner => Self::ZonerVsBrawler,
-            Self::ZonerVsBrawler => Self::BrawlerMirror,
-            Self::BrawlerMirror => Self::ZonerMirror,
-            Self::ZonerMirror => Self::BrawlerVsZoner,
+    pub fn next(self) -> Self {
+        let all = FighterArchetype::ALL;
+        let n = all.len();
+        let p1_idx = all.iter().position(|&a| a == self.p1).unwrap_or(0);
+        let p2_idx = all.iter().position(|&a| a == self.p2).unwrap_or(0);
+        let next = (p1_idx * n + p2_idx + 1) % (n * n);
+        Self {
+            p1: all[next / n],
+            p2: all[next % n],
         }
     }
 
     #[must_use]
     pub const fn archetypes(self) -> (FighterArchetype, FighterArchetype) {
-        match self {
-            Self::BrawlerVsZoner => (
-                FighterArchetype::VesselBrawler,
-                FighterArchetype::ArcaneZoner,
-            ),
-            Self::ZonerVsBrawler => (
-                FighterArchetype::ArcaneZoner,
-                FighterArchetype::VesselBrawler,
-            ),
-            Self::BrawlerMirror => (
-                FighterArchetype::VesselBrawler,
-                FighterArchetype::VesselBrawler,
-            ),
-            Self::ZonerMirror => (FighterArchetype::ArcaneZoner, FighterArchetype::ArcaneZoner),
-        }
+        (self.p1, self.p2)
     }
 
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::BrawlerVsZoner => "Brawler vs Tactician",
-            Self::ZonerVsBrawler => "Tactician vs Brawler",
-            Self::BrawlerMirror => "Brawler Mirror",
-            Self::ZonerMirror => "Tactician Mirror",
-        }
+    pub fn label(self) -> String {
+        format!("{} vs {}", self.p1.label(), self.p2.label())
     }
 }
 
@@ -440,7 +432,41 @@ fn pick_stronger(a: f32, b: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
+
+    #[test]
+    fn matchup_preset_cycles_through_every_ordered_pair_and_returns_to_start() {
+        let start = MatchupPreset::default();
+        assert_eq!(
+            start.archetypes(),
+            (
+                FighterArchetype::VesselBrawler,
+                FighterArchetype::ArcaneZoner
+            )
+        );
+        let all = FighterArchetype::ALL;
+        let expected_pairs: HashSet<_> = all
+            .iter()
+            .flat_map(|&p1| all.iter().map(move |&p2| (p1, p2)))
+            .collect();
+
+        let mut visited = HashSet::new();
+        let mut current = start;
+        for _ in 0..expected_pairs.len() {
+            let (p1, p2) = current.archetypes();
+            assert_eq!(current.label(), format!("{} vs {}", p1.label(), p2.label()));
+            assert!(
+                visited.insert((p1, p2)),
+                "duplicate matchup visited: {:?}",
+                (p1, p2)
+            );
+            current = current.next();
+        }
+        assert_eq!(visited, expected_pairs);
+        assert_eq!(current, start);
+    }
 
     #[test]
     fn p2_mode_cycles_through_dummies_ai_levels_and_manual() {

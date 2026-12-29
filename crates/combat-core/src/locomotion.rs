@@ -1,13 +1,14 @@
 use glam::{Vec2, Vec3};
 
 use crate::DT_SECONDS;
-use crate::archetype::{FighterArchetype, STARTING_ENERGY, fighter_spec};
 use crate::casting::BoostKeys;
 use crate::combat::{ActionState, ActiveHitbox};
 use crate::config::FighterPhysicsConfig;
+use crate::effects::{ActiveEffects, Capability, EffectId, ModifierTotals, effect_spec};
+use crate::fighters::{FighterArchetype, FighterStats, fighter_spec};
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
 use crate::input_buffer::InputBuffer;
-use crate::moves::{DEFAULT_MAX_HP, move_spec};
+use crate::moves::move_spec;
 use crate::projectiles::DelayedEcho;
 
 /// Horizontal distance below which the previous lock-on vector is preserved to prevent flips.
@@ -38,6 +39,8 @@ pub enum LocomotionState {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FighterState {
     pub archetype: FighterArchetype,
+    #[cfg(test)]
+    stats_override: Option<FighterStats>,
     pub position: Vec3,
     /// Unit horizontal forward direction `(x, z)` facing the opponent.
     pub facing: Vec2,
@@ -45,7 +48,7 @@ pub struct FighterState {
     pub action: ActionState,
     pub hp: u16,
     pub energy: u16,
-    pub awakened_ticks: u16,
+    pub effects: ActiveEffects,
     /// Critical Flashes landed during the current Awakened Zone; each one widens the next window.
     pub flash_stacks: u8,
     pub pending_echo: Option<DelayedEcho>,
@@ -62,21 +65,131 @@ impl FighterState {
 
     #[must_use]
     pub const fn with_archetype(archetype: FighterArchetype, position: Vec3, facing: Vec2) -> Self {
+        let stats = fighter_spec(archetype).stats;
         Self {
             archetype,
+            #[cfg(test)]
+            stats_override: None,
             position,
             facing,
             velocity: Vec3::ZERO,
             action: ActionState::Locomotion(LocomotionState::GroundedFree),
-            hp: DEFAULT_MAX_HP,
-            energy: STARTING_ENERGY,
-            awakened_ticks: 0,
+            hp: stats.max_hp,
+            energy: stats.starting_energy,
+            effects: ActiveEffects::new(),
             flash_stacks: 0,
             pending_echo: None,
             hitstop_ticks: 0,
             vanish_cooldown_ticks: 0,
             input_buffer: InputBuffer::new(),
         }
+    }
+
+    /// Returns this fighter's baseline attributes.
+    #[must_use]
+    pub const fn stats(&self) -> FighterStats {
+        #[cfg(test)]
+        if let Some(stats) = self.stats_override {
+            return stats;
+        }
+        fighter_spec(self.archetype).stats
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_stats(&mut self, stats: FighterStats) {
+        self.stats_override = Some(stats);
+        self.hp = stats.max_hp;
+        self.energy = stats.starting_energy;
+    }
+
+    #[must_use]
+    pub const fn effects(&self) -> &ActiveEffects {
+        &self.effects
+    }
+
+    #[must_use]
+    pub fn effect_ticks_left(&self, id: EffectId) -> Option<u16> {
+        self.effects.ticks_left(id)
+    }
+
+    /// Applies `id` for its default duration from [`effect_spec`].
+    pub fn apply_effect(&mut self, id: EffectId) {
+        self.apply_effect_for(id, effect_spec(id).duration_ticks);
+    }
+
+    /// Applies `id` for `duration_ticks`, refreshing to the longer time if already active.
+    pub fn apply_effect_for(&mut self, id: EffectId, duration_ticks: u16) {
+        if self.effects.apply(id, duration_ticks) == Some(EffectId::Zone) {
+            self.flash_stacks = 0;
+        }
+    }
+
+    pub(crate) fn tick_effects(&mut self) {
+        let mut zone_ended = false;
+        self.effects.tick(|expired| {
+            if expired == EffectId::Zone {
+                zone_ended = true;
+            }
+        });
+        if zone_ended {
+            self.flash_stacks = 0;
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn can(&self, capability: Capability) -> bool {
+        if self.effects.is_empty() {
+            return true;
+        }
+        ModifierTotals::from_active(&self.effects).can(capability)
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn energy_cost(&self, base_cost: u16) -> u16 {
+        if self.effects.is_empty() {
+            return base_cost;
+        }
+        ModifierTotals::from_active(&self.effects).energy_cost(base_cost)
+    }
+
+    /// Grants scaled energy clamped to this fighter's own `max_energy`.
+    #[inline]
+    pub fn gain_energy(&mut self, base_gain: u16) {
+        let gain = if self.effects.is_empty() {
+            base_gain
+        } else {
+            ModifierTotals::from_active(&self.effects).energy_gain(base_gain)
+        };
+        self.energy = self
+            .energy
+            .saturating_add(gain)
+            .min(self.stats().max_energy);
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn speed_scale(&self) -> f32 {
+        if self.effects.is_empty() {
+            return f32::from(self.stats().speed_percent) / 100.0;
+        }
+        ModifierTotals::from_active(&self.effects).speed_scale(self.stats())
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn outgoing_damage(&self, base_damage: u16) -> u16 {
+        ModifierTotals::from_active(&self.effects).outgoing_damage(self.stats(), base_damage)
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn incoming_damage(&self, base_damage: u16) -> u16 {
+        if self.effects.is_empty() {
+            return base_damage;
+        }
+        ModifierTotals::from_active(&self.effects).incoming_damage(base_damage)
     }
 
     /// Convenience accessor returning `Some(loco)` when not committed to a combat action.
@@ -126,10 +239,15 @@ impl FighterState {
         else {
             return false;
         };
-        fighter_spec(self.archetype)
-            .cancel_routes(move_id)
+        let spec = fighter_spec(self.archetype);
+        spec.cancel_routes(move_id)
             .iter()
             .any(|route| route.is_open(tick, contact))
+            || (self.can(Capability::Techniques)
+                && !spec.ground_techniques.is_empty()
+                && move_spec(move_id)
+                    .technique_window
+                    .is_some_and(|w| w.is_open(tick, contact)))
     }
 
     /// Boost key the current cast will accept on the next tick, if any.
@@ -192,9 +310,10 @@ pub(crate) fn advance_locomotion_state(
     let right_xz = right_from_forward_xz(fwd_xz);
     fighter.facing = fwd_xz;
 
+    let speed_scale = fighter.speed_scale();
     let next_loco = match loco {
         LocomotionState::GroundedFree => {
-            if input.dash_just_pressed {
+            if input.dash_just_pressed && fighter.can(Capability::Dash) {
                 let initial = select_dash_or_step(move_in, cfg);
                 advance_non_free_state(
                     fighter,
@@ -203,10 +322,11 @@ pub(crate) fn advance_locomotion_state(
                     fwd_xz,
                     right_xz,
                     move_in,
+                    speed_scale,
                     cfg,
                 )
-            } else if input.jump_just_pressed {
-                let initial_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, cfg);
+            } else if input.jump_just_pressed && fighter.can(Capability::Jump) {
+                let initial_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, speed_scale, cfg);
                 step_airborne(
                     fighter,
                     initial_xz,
@@ -217,7 +337,7 @@ pub(crate) fn advance_locomotion_state(
                     cfg,
                 )
             } else {
-                let vel_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, cfg);
+                let vel_xz = compute_walk_velocity(move_in, fwd_xz, right_xz, speed_scale, cfg);
                 fighter.position.x += vel_xz.x * DT_SECONDS;
                 fighter.position.z += vel_xz.y * DT_SECONDS;
                 fighter.position.y = 0.0;
@@ -232,6 +352,7 @@ pub(crate) fn advance_locomotion_state(
             fwd_xz,
             right_xz,
             move_in,
+            speed_scale,
             cfg,
         ),
     };
@@ -268,6 +389,7 @@ fn compute_walk_velocity(
     move_in: LockOnMoveInput,
     fwd_xz: Vec2,
     right_xz: Vec2,
+    speed_scale: f32,
     cfg: &FighterPhysicsConfig,
 ) -> Vec2 {
     let fwd_speed = if move_in.forward >= 0.0 {
@@ -275,9 +397,11 @@ fn compute_walk_velocity(
     } else {
         cfg.walk_backward_speed
     };
-    fwd_xz * (move_in.forward * fwd_speed) + right_xz * (move_in.strafe * cfg.strafe_speed)
+    (fwd_xz * (move_in.forward * fwd_speed) + right_xz * (move_in.strafe * cfg.strafe_speed))
+        * speed_scale
 }
 
+#[allow(clippy::too_many_arguments)]
 fn advance_non_free_state(
     fighter: &mut FighterState,
     loco: LocomotionState,
@@ -285,6 +409,7 @@ fn advance_non_free_state(
     fwd_xz: Vec2,
     right_xz: Vec2,
     move_in: LockOnMoveInput,
+    speed_scale: f32,
     cfg: &FighterPhysicsConfig,
 ) -> LocomotionState {
     match loco {
@@ -296,7 +421,9 @@ fn advance_non_free_state(
                 StepDirection::Back => -fwd_xz,
             };
             let vel_xz = dir_vec
-                * (cfg.sidestep_speed * fighter_spec(fighter.archetype).sidestep_speed_scale);
+                * (cfg.sidestep_speed
+                    * fighter_spec(fighter.archetype).sidestep_speed_scale
+                    * speed_scale);
             fighter.position.x += vel_xz.x * DT_SECONDS;
             fighter.position.z += vel_xz.y * DT_SECONDS;
             fighter.position.y = 0.0;
@@ -326,8 +453,9 @@ fn advance_non_free_state(
                 };
             }
 
-            let dash_speed =
-                cfg.homing_dash_speed * fighter_spec(fighter.archetype).homing_dash_speed_scale;
+            let dash_speed = cfg.homing_dash_speed
+                * fighter_spec(fighter.archetype).homing_dash_speed_scale
+                * speed_scale;
             let raw_step = dash_speed * DT_SECONDS;
             let max_step = (dist_xz - cfg.homing_dash_stop_distance).max(0.0);
             let step = raw_step.min(max_step);

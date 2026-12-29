@@ -1,7 +1,10 @@
+use super::actions::{try_eval_cancel_routes, try_eval_ground_starters};
 use super::*;
-use crate::combat::HitstunKind;
+use crate::combat::{AttackContact, HitstunKind};
+use crate::fighters::{DEFAULT_GROUND_STARTERS, fighter_spec};
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
-use crate::moves::MoveId;
+use crate::input_buffer::{ButtonMask, RelDir};
+use crate::moves::{MoveId, TechniqueRoute};
 use crate::projectiles::{DelayedEcho, ECHO_DAMAGE, MAX_ACTIVE_PROJECTILES};
 
 fn step_n(sim: &mut ArenaSimulation, count: usize, inputs: DualInputFrame) {
@@ -91,7 +94,8 @@ fn knocked_out_fighter_ignores_inputs_and_hits() {
 #[test]
 fn defeated_fighter_cannot_vanish_out_of_the_final_hit() {
     let mut sim = jab_the_last_health_away();
-    sim.fighter_mut(FighterSlot::P2).energy = MAX_ENERGY;
+    let max_energy = sim.p2().stats().max_energy;
+    sim.fighter_mut(FighterSlot::P2).energy = max_energy;
     let escape = p2_only(PlayerInputFrame {
         guard_down: true,
         guard_just_pressed: true,
@@ -235,4 +239,191 @@ fn lethal_hit_clears_pending_echo_immediately() {
                 .any(|e| matches!(e, CombatEvent::DelayedDetonation { .. }))
         );
     }
+}
+
+#[test]
+fn directional_and_plain_techniques_both_work_from_neutral_and_cancel() {
+    const TABLE: [TechniqueRoute; 2] = [
+        TechniqueRoute {
+            direction: Some(RelDir::Toward),
+            button: ButtonMask::LIGHT,
+            move_id: MoveId::ShockwaveSlam,
+        },
+        TechniqueRoute {
+            direction: None,
+            button: ButtonMask::LIGHT,
+            move_id: MoveId::EchoSlab,
+        },
+    ];
+    let plain_press = PlayerInputFrame {
+        technique_down: true,
+        light_just_pressed: true,
+        ..PlayerInputFrame::NEUTRAL
+    };
+    let toward_press = PlayerInputFrame {
+        movement: LockOnMoveInput {
+            forward: 1.0,
+            strafe: 0.0,
+        },
+        ..plain_press
+    };
+
+    let max_energy = fighter_spec(FighterArchetype::VesselBrawler)
+        .stats
+        .max_energy;
+    let make_fighter = |energy| {
+        let mut f = FighterState::with_archetype(
+            FighterArchetype::VesselBrawler,
+            Vec3::ZERO,
+            Vec2::new(0.0, -1.0),
+        );
+        f.energy = energy;
+        f
+    };
+
+    // Free movement: plain picks EchoSlab, toward picks ShockwaveSlam.
+    let mut f = make_fighter(max_energy);
+    f.input_buffer.push(1, plain_press);
+    let mut events = CombatEvents::default();
+    let action = try_eval_ground_starters(
+        FighterSlot::P1,
+        &mut f,
+        &TABLE,
+        &DEFAULT_GROUND_STARTERS,
+        plain_press,
+        1,
+        &mut events,
+    );
+    assert!(matches!(
+        action,
+        Some(ActionState::Casting {
+            move_id: MoveId::EchoSlab,
+            ..
+        })
+    ));
+
+    let mut f = make_fighter(max_energy);
+    f.input_buffer.push(1, toward_press);
+    let mut events = CombatEvents::default();
+    let action = try_eval_ground_starters(
+        FighterSlot::P1,
+        &mut f,
+        &TABLE,
+        &DEFAULT_GROUND_STARTERS,
+        toward_press,
+        1,
+        &mut events,
+    );
+    assert!(matches!(
+        action,
+        Some(ActionState::Casting {
+            move_id: MoveId::ShockwaveSlam,
+            ..
+        })
+    ));
+
+    // Cancel from Rush1: plain picks EchoSlab, toward picks ShockwaveSlam (instant).
+    let rush1_routes = fighter_spec(FighterArchetype::VesselBrawler).cancel_routes(MoveId::Rush1);
+
+    let mut f = make_fighter(max_energy);
+    f.input_buffer.push(1, plain_press);
+    let mut events = CombatEvents::default();
+    let action = try_eval_cancel_routes(
+        FighterSlot::P1,
+        &mut f,
+        MoveId::Rush1,
+        6,
+        AttackContact::HitConfirmed,
+        &TABLE,
+        rush1_routes,
+        plain_press,
+        1,
+        &mut events,
+    );
+    assert!(matches!(
+        action,
+        Some(ActionState::Attacking {
+            move_id: MoveId::EchoSlab,
+            tick: 1,
+            ..
+        })
+    ));
+
+    let mut f = make_fighter(max_energy);
+    f.input_buffer.push(1, toward_press);
+    let mut events = CombatEvents::default();
+    let action = try_eval_cancel_routes(
+        FighterSlot::P1,
+        &mut f,
+        MoveId::Rush1,
+        6,
+        AttackContact::HitConfirmed,
+        &TABLE,
+        rush1_routes,
+        toward_press,
+        1,
+        &mut events,
+    );
+    assert!(matches!(
+        action,
+        Some(ActionState::Attacking {
+            move_id: MoveId::ShockwaveSlam,
+            tick: 1,
+            ..
+        })
+    ));
+
+    // Buffered direction is preserved even when evaluated on a later neutral tick.
+    let mut f = make_fighter(max_energy);
+    f.input_buffer.push(1, toward_press);
+    f.input_buffer.push(2, PlayerInputFrame::NEUTRAL);
+    let mut events = CombatEvents::default();
+    let action = try_eval_cancel_routes(
+        FighterSlot::P1,
+        &mut f,
+        MoveId::Rush1,
+        6,
+        AttackContact::HitConfirmed,
+        &TABLE,
+        rush1_routes,
+        PlayerInputFrame::NEUTRAL,
+        2,
+        &mut events,
+    );
+    assert!(matches!(
+        action,
+        Some(ActionState::Attacking {
+            move_id: MoveId::ShockwaveSlam,
+            tick: 1,
+            ..
+        })
+    ));
+
+    // Unaffordable directional technique consumes the press, emits InsufficientEnergy,
+    // and starts nothing else that tick.
+    let mut f = make_fighter(250);
+    f.input_buffer.push(1, toward_press);
+    let mut events = CombatEvents::default();
+    let action = try_eval_ground_starters(
+        FighterSlot::P1,
+        &mut f,
+        &TABLE,
+        &DEFAULT_GROUND_STARTERS,
+        toward_press,
+        1,
+        &mut events,
+    );
+    assert_eq!(action, None);
+    assert!(events.iter().any(|e| matches!(
+        e,
+        CombatEvent::InsufficientEnergy {
+            fighter: FighterSlot::P1,
+            required: 280,
+            current: 250,
+        }
+    )));
+    assert!(
+        !f.input_buffer
+            .has_unconsumed_press(1, 8, ButtonMask::LIGHT, None)
+    );
 }

@@ -6,8 +6,8 @@ use std::thread;
 
 use combat_core::{
     ActionState, AiBrain, AiLevel, ButtonMask, CancelTarget, CancelTrigger, DualInputFrame,
-    FighterArchetype, FighterSlot, LocomotionState, MatchPhase, MatchSimulation, MoveId,
-    fighter_spec,
+    FighterArchetype, FighterSlot, LocomotionState, MatchPhase, MatchSimulation, MoveId, RelDir,
+    fighter_spec, move_spec,
 };
 
 const MATCHES_PER_PAIRING: u32 = 150;
@@ -22,19 +22,32 @@ enum RouteSource {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RouteTrigger {
+    Normal(CancelTrigger),
+    Technique(Option<RelDir>, ButtonMask),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RouteTarget {
+    Normal(CancelTarget),
+    CastTechnique(MoveId),
+    InstantTechnique(MoveId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct RouteKey {
     fighter: FighterArchetype,
     source: RouteSource,
-    trigger: CancelTrigger,
-    target: CancelTarget,
+    trigger: RouteTrigger,
+    target: RouteTarget,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct KnownGap {
     fighter: FighterArchetype,
     source: RouteSource,
-    trigger: CancelTrigger,
-    target: CancelTarget,
+    trigger: RouteTrigger,
+    target: RouteTarget,
     reason: &'static str,
 }
 
@@ -56,39 +69,36 @@ const KNOWN_GAPS: &[KnownGap] = &[
     KnownGap {
         fighter: FighterArchetype::VesselBrawler,
         source: RouteSource::Air,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        target: CancelTarget::Move(MoveId::AirSmashDown),
+        trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::HEAVY)),
+        target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirSmashDown)),
         reason: AIR_STARTER_GAP_REASON,
     },
     KnownGap {
         fighter: FighterArchetype::VesselBrawler,
         source: RouteSource::Air,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        target: CancelTarget::Move(MoveId::AirRush1),
+        trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::LIGHT)),
+        target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirRush1)),
         reason: AIR_STARTER_GAP_REASON,
     },
     KnownGap {
         fighter: FighterArchetype::ArcaneZoner,
         source: RouteSource::Air,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        target: CancelTarget::Move(MoveId::AirSmashDown),
+        trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::HEAVY)),
+        target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirSmashDown)),
         reason: AIR_STARTER_GAP_REASON,
     },
     KnownGap {
         fighter: FighterArchetype::ArcaneZoner,
         source: RouteSource::Air,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        target: CancelTarget::Move(MoveId::AirRush1),
+        trigger: RouteTrigger::Normal(CancelTrigger::AnyButton(ButtonMask::LIGHT)),
+        target: RouteTarget::Normal(CancelTarget::Move(MoveId::AirRush1)),
         reason: AIR_STARTER_GAP_REASON,
     },
 ];
 
-const fn target_move(fighter: FighterArchetype, target: CancelTarget) -> MoveId {
+const fn target_move(target: CancelTarget) -> MoveId {
     match target {
         CancelTarget::Move(id) | CancelTarget::ChargeableMove(id) => id,
-        CancelTarget::CastTechnique(slot) | CancelTarget::InstantTechnique(slot) => {
-            fighter.technique_move(slot).0
-        }
     }
 }
 
@@ -98,14 +108,26 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
     let mut reachable = HashSet::new();
     let mut queue = VecDeque::new();
 
+    for route in spec.ground_techniques {
+        routes.push(RouteKey {
+            fighter,
+            source: RouteSource::Ground,
+            trigger: RouteTrigger::Technique(route.direction, route.button),
+            target: RouteTarget::CastTechnique(route.move_id),
+        });
+        if reachable.insert(route.move_id) {
+            queue.push_back(route.move_id);
+        }
+    }
+
     for route in spec.ground_starters {
         routes.push(RouteKey {
             fighter,
             source: RouteSource::Ground,
-            trigger: route.trigger,
-            target: route.target,
+            trigger: RouteTrigger::Normal(route.trigger),
+            target: RouteTarget::Normal(route.target),
         });
-        let move_id = target_move(fighter, route.target);
+        let move_id = target_move(route.target);
         if reachable.insert(move_id) {
             queue.push_back(move_id);
         }
@@ -115,18 +137,25 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
         routes.push(RouteKey {
             fighter,
             source: RouteSource::Air,
-            trigger: route.trigger,
-            target: route.target,
+            trigger: RouteTrigger::Normal(route.trigger),
+            target: RouteTarget::Normal(route.target),
         });
-        let move_id = target_move(fighter, route.target);
+        let move_id = target_move(route.target);
         if reachable.insert(move_id) {
             queue.push_back(move_id);
         }
     }
 
     while let Some(move_id) = queue.pop_front() {
+        if move_spec(move_id).technique_window.is_some() {
+            for route in spec.ground_techniques {
+                if reachable.insert(route.move_id) {
+                    queue.push_back(route.move_id);
+                }
+            }
+        }
         for route in spec.cancel_routes(move_id) {
-            let next_move = target_move(fighter, route.target);
+            let next_move = target_move(route.target);
             if reachable.insert(next_move) {
                 queue.push_back(next_move);
             }
@@ -137,12 +166,22 @@ fn collect_fighter_routes(fighter: FighterArchetype) -> Vec<RouteKey> {
         if !reachable.contains(&move_id) {
             continue;
         }
+        if move_spec(move_id).technique_window.is_some() {
+            for route in spec.ground_techniques {
+                routes.push(RouteKey {
+                    fighter,
+                    source: RouteSource::Move(move_id),
+                    trigger: RouteTrigger::Technique(route.direction, route.button),
+                    target: RouteTarget::InstantTechnique(route.move_id),
+                });
+            }
+        }
         for route in spec.cancel_routes(move_id) {
             routes.push(RouteKey {
                 fighter,
                 source: RouteSource::Move(move_id),
-                trigger: route.trigger,
-                target: route.target,
+                trigger: RouteTrigger::Normal(route.trigger),
+                target: RouteTarget::Normal(route.target),
             });
         }
     }
@@ -159,9 +198,9 @@ const fn source_of(action: ActionState) -> Option<RouteSource> {
     }
 }
 
-fn matches_target(fighter: FighterArchetype, target: CancelTarget, next: ActionState) -> bool {
+fn matches_target(target: RouteTarget, next: ActionState) -> bool {
     match target {
-        CancelTarget::Move(id) => matches!(
+        RouteTarget::Normal(CancelTarget::Move(id)) => matches!(
             next,
             ActionState::Attacking {
                 move_id,
@@ -169,7 +208,7 @@ fn matches_target(fighter: FighterArchetype, target: CancelTarget, next: ActionS
                 ..
             } if move_id == id
         ),
-        CancelTarget::ChargeableMove(id) => matches!(
+        RouteTarget::Normal(CancelTarget::ChargeableMove(id)) => matches!(
             next,
             ActionState::ChargingHeavy {
                 move_id,
@@ -180,28 +219,22 @@ fn matches_target(fighter: FighterArchetype, target: CancelTarget, next: ActionS
                 ..
             } if move_id == id
         ),
-        CancelTarget::CastTechnique(slot) => {
-            let (tech_id, _) = fighter.technique_move(slot);
-            matches!(
-                next,
-                ActionState::Casting {
-                    move_id,
-                    tick: 1,
-                    ..
-                } if move_id == tech_id
-            )
-        }
-        CancelTarget::InstantTechnique(slot) => {
-            let (tech_id, _) = fighter.technique_move(slot);
-            matches!(
-                next,
-                ActionState::Attacking {
-                    move_id,
-                    tick: 1,
-                    ..
-                } if move_id == tech_id
-            )
-        }
+        RouteTarget::CastTechnique(tech_id) => matches!(
+            next,
+            ActionState::Casting {
+                move_id,
+                tick: 1,
+                ..
+            } if move_id == tech_id
+        ),
+        RouteTarget::InstantTechnique(tech_id) => matches!(
+            next,
+            ActionState::Attacking {
+                move_id,
+                tick: 1,
+                ..
+            } if move_id == tech_id
+        ),
     }
 }
 
@@ -225,7 +258,7 @@ fn record_transition(
     // Two routes from the same source with the same target cannot be told apart from outside,
     // so every matching candidate is counted.
     for &key in candidates {
-        if matches_target(fighter, key.target, next_action) {
+        if matches_target(key.target, next_action) {
             *counts.entry(key).or_insert(0) += 1;
         }
     }

@@ -1,9 +1,9 @@
 use std::fmt::Write as _;
 
 use combat_core::{
-    ActionState, ArenaSimulation, DEFAULT_MAX_HP, FighterState, FrameStateKind, LocomotionState,
-    MAX_ACTIVE_PROJECTILES, MAX_ENERGY, MatchSimulation, Projectile, ProjectileKind, SIMULATION_HZ,
-    SimConfig, StepDirection, move_spec,
+    ActionState, ArenaSimulation, FighterArchetype, FighterState, FrameStateKind, LocomotionState,
+    MAX_ACTIVE_PROJECTILES, MatchSimulation, Projectile, ProjectileKind, SIMULATION_HZ, SimConfig,
+    StepDirection, effect_spec, move_spec,
 };
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::environment::BgMode;
@@ -220,6 +220,7 @@ fn lab_text(
 
     let p1_track = render_frame_track(&sim.frame_meter().p1.ordered());
     let p2_track = render_frame_track(&sim.frame_meter().p2.ordered());
+    let boost_hints = p1_boost_hints();
 
     format!(
         "[b]LAB[/b]\n\
@@ -231,7 +232,7 @@ fn lab_text(
              FM P1: {}\n\
              FM P2: {}\n\
              [color=#facc15]■[/color]Start [color=#ef4444]■[/color]Active [color=#22c55e]■[/color]Cancel [color=#3b82f6]■[/color]Recov [color=#fb923c]■[/color]Cast/Charge [color=#a855f7]■[/color]Block [color=#ec4899]■[/color]Stun [color=#ffffff]■[/color]Hitstop [color=#22d3ee]■[/color]Invuln\n\
-             P1: WASD | Space Jump | Shift Dash | J Light | K Heavy (release at [color=#fb7185]BLACK[/color] = Flash) | L/E Guard/Vanish | Hold C + J/K (or clicks) Technique, then boost: Tactician Q>T, Brawler X>G\n\
+             P1: WASD | Space Jump | Shift Dash | J Light | K Heavy (release at [color=#fb7185]BLACK[/color] = Flash) | L/E Guard/Vanish | Hold C + J/K (or clicks) Technique, then boost: {boost_hints}\n\
              FLASH: press attack once more right as a normal hit lands\n\
              P2(Manual): Arrows | Enter Jump | \\/O Dash | 7/N1 L | 8/N2 H | 9/N3 Guard | 0/N4 Technique (boost I>Y / P>U) | Lab: F1 Pause · . Step · F2 P2 · F3 Kits · F4 Restart · F5 Hide text",
         sim.tick().0,
@@ -243,18 +244,18 @@ fn lab_text(
         last_event,
         sim.p1().archetype.label(),
         sim.p1().hp,
-        DEFAULT_MAX_HP,
+        sim.p1().stats().max_hp,
         sim.p1().energy,
-        MAX_ENERGY,
-        format_zone_badge(sim.p1().awakened_ticks),
+        sim.p1().stats().max_energy,
+        format_effects(sim.p1()),
         format_action(sim.p1()),
         sim.p1().vanish_cooldown_ticks,
         sim.p2().archetype.label(),
         sim.p2().hp,
-        DEFAULT_MAX_HP,
+        sim.p2().stats().max_hp,
         sim.p2().energy,
-        MAX_ENERGY,
-        format_zone_badge(sim.p2().awakened_ticks),
+        sim.p2().stats().max_energy,
+        format_effects(sim.p2()),
         format_action(sim.p2()),
         sim.p2().vanish_cooldown_ticks,
         p1_track,
@@ -262,13 +263,30 @@ fn lab_text(
     )
 }
 
-fn format_zone_badge(awakened_ticks: u16) -> String {
-    if awakened_ticks == 0 {
-        String::new()
-    } else {
-        let secs = f32::from(awakened_ticks) / f32::from(SIMULATION_HZ);
-        format!(" [color=#fb7185][b][ZONE {secs:.1}s][/b][/color]")
+fn p1_boost_hints() -> String {
+    FighterArchetype::ALL
+        .iter()
+        .map(|&arch| {
+            let [first, second] = arch.boost_sequence();
+            format!(
+                "{} {}>{}",
+                arch.label(),
+                boost_key_label(first),
+                boost_key_label(second)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_effects(fighter: &FighterState) -> String {
+    let mut out = String::new();
+    for effect in fighter.effects().iter() {
+        let label = effect_spec(effect.id).label;
+        let secs = f32::from(effect.ticks_left) / f32::from(SIMULATION_HZ);
+        let _ = write!(out, " [color=#fb7185][b][{label} {secs:.1}s][/b][/color]");
     }
+    out
 }
 
 fn build_arena_geometry(parent: &mut Gd<Node3D>, radius: f32) {
@@ -608,11 +626,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn p1_boost_hints_lists_every_fighter_and_its_keys() {
+        let hints = p1_boost_hints();
+        for arch in FighterArchetype::ALL {
+            let [first, second] = arch.boost_sequence();
+            let entry = format!(
+                "{} {}>{}",
+                arch.label(),
+                boost_key_label(first),
+                boost_key_label(second)
+            );
+            assert!(hints.contains(&entry), "missing {entry} in {hints}");
+        }
+    }
+
+    #[test]
     fn only_jumps_no_fighter_could_run_count_as_teleports() {
         let origin = Vector3::ZERO;
         let fastest_step = Vector3::new(25.0 / 60.0, 0.0, 0.0);
         assert!(!is_teleport(Some(origin), fastest_step));
         assert!(is_teleport(Some(origin), Vector3::new(0.0, 0.0, 2.7)));
         assert!(is_teleport(None, origin));
+    }
+
+    #[test]
+    fn format_effects_renders_empty_and_active_badges() {
+        let mut fighter = *ArenaSimulation::default_duel().p1();
+        assert!(format_effects(&fighter).is_empty());
+
+        fighter.apply_effect(combat_core::EffectId::Zone);
+        assert_eq!(
+            format_effects(&fighter),
+            " [color=#fb7185][b][ZONE 10.0s][/b][/color]"
+        );
     }
 }

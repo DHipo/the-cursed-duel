@@ -2,12 +2,11 @@
 
 use glam::Vec3;
 
-use crate::archetype::{TechniqueSlot, effective_energy_cost};
 use crate::combat::{CombatEvent, CombatEvents};
 use crate::config::FighterPhysicsConfig;
 use crate::input::{FighterSlot, LockOnMoveInput, PlayerInputFrame};
 use crate::locomotion::{FighterState, LocomotionState, advance_locomotion_state};
-use crate::moves::MoveId;
+use crate::moves::{MoveId, move_spec};
 
 const CASTING_MOVE_SCALE: f32 = 0.6;
 
@@ -34,22 +33,21 @@ pub(super) fn walk_while_casting(
     );
 }
 
-/// Pays the energy cost for `tech_slot` and returns its move ID on success.
-pub(super) fn pay_for_technique_slot(
+/// Pays the energy cost for `move_id`, returning `true` on success.
+pub(super) fn pay_for_technique(
     slot: FighterSlot,
     fighter: &mut FighterState,
-    tech_slot: TechniqueSlot,
+    move_id: MoveId,
     events: &mut CombatEvents,
-) -> Option<MoveId> {
-    let (move_id, base_cost) = fighter.archetype.technique_move(tech_slot);
-    let cost = effective_energy_cost(base_cost, fighter.awakened_ticks > 0);
+) -> bool {
+    let cost = fighter.energy_cost(move_spec(move_id).energy_cost);
     if fighter.energy < cost {
         events.push(CombatEvent::InsufficientEnergy {
             fighter: slot,
             required: cost,
             current: fighter.energy,
         });
-        return None;
+        return false;
     }
 
     fighter.energy -= cost;
@@ -58,5 +56,5 @@ pub(super) fn pay_for_technique_slot(
         move_id,
         energy_spent: cost,
     });
-    Some(move_id)
+    true
 }

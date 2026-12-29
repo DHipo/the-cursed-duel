@@ -36,7 +36,7 @@ fn uncharged_heavy_is_blocked_while_charged_heavy_breaks_guard() {
         }
     }
     assert!(blocked);
-    assert_eq!(sim_tap.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim_tap.p2().hp, sim_tap.p2().stats().max_hp);
 
     let mut sim_charge = close_range_duel();
     let _ = sim_charge.step(DualInputFrame {
@@ -81,7 +81,7 @@ fn uncharged_heavy_is_blocked_while_charged_heavy_breaks_guard() {
         }
     }
     assert!(guard_broken);
-    assert_eq!(sim_charge.p2().hp, DEFAULT_MAX_HP - 175);
+    assert_eq!(sim_charge.p2().hp, sim_charge.p2().stats().max_hp - 175);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn just_frame_guard_triggers_vanish_and_respects_cooldown() {
     assert!(vanished);
     assert!(sim.p2().vanish_cooldown_ticks > 0);
     assert_eq!(sim.p2().energy, energy_before - VANISH_ENERGY_COST);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp);
 }
 
 // --- Stage 1.3 Energy, Critical Flash & Asymmetric Kit Tests ---

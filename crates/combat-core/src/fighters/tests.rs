@@ -1,9 +1,9 @@
 use super::*;
+use crate::input_buffer::ButtonMask;
 use crate::moves::{
-    CancelCondition, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, move_spec,
-    validate_cancel_routes, validate_starter_routes,
+    CancelCondition, CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS,
+    move_spec, validate_cancel_routes, validate_starter_routes, validate_technique_routes,
 };
-use crate::projectiles::projectile_spec;
 
 #[test]
 fn every_fighter_spec_is_valid() {
@@ -11,6 +11,14 @@ fn every_fighter_spec_is_valid() {
         let spec = fighter_spec(archetype);
         let name = spec.label;
         assert!(!name.is_empty());
+        assert!(spec.stats.max_hp > 0, "{name}");
+        assert!(spec.stats.damage_percent > 0, "{name}");
+        assert!(spec.stats.speed_percent > 0, "{name}");
+        assert!(spec.stats.max_energy > 0, "{name}");
+        assert!(
+            spec.stats.starting_energy <= spec.stats.max_energy,
+            "{name}"
+        );
         assert!(spec.homing_dash_speed_scale > 0.0, "{name}");
         assert!(spec.sidestep_speed_scale > 0.0, "{name}");
 
@@ -25,14 +33,11 @@ fn every_fighter_spec_is_valid() {
         assert!(window.start > HEAVY_FULL_CHARGE_TICKS, "{name}");
         assert!(window.end < HEAVY_MAX_HOLD_TICKS, "{name}");
 
-        assert_ne!(spec.primary.move_id, spec.secondary.move_id, "{name}");
-        for technique in [spec.primary, spec.secondary] {
-            assert!(technique.energy_cost <= MAX_ENERGY, "{name}");
-            // A projectile has to report the technique that throws it.
-            if let Some(kind) = move_spec(technique.move_id).spawns_projectile() {
-                assert_eq!(projectile_spec(kind).move_id, technique.move_id, "{name}");
-            }
-        }
+        assert_eq!(
+            validate_technique_routes(spec.ground_techniques, spec.stats.max_energy),
+            Ok(()),
+            "{name}"
+        );
         assert_eq!(
             validate_starter_routes(spec.ground_starters),
             Ok(()),
@@ -47,8 +52,15 @@ fn every_fighter_spec_is_valid() {
                 entry.from
             );
         }
-        assert!(spec.technique_bias_percent <= 100, "{name}");
-        assert!(spec.retreat_percent <= 100, "{name}");
+        let profile = spec.ai_profile;
+        assert!(
+            profile.preferred_distance.is_finite() && profile.preferred_distance > 0.0,
+            "{name}"
+        );
+        assert!(profile.aggression <= 100, "{name}");
+        assert!(profile.technique <= 100, "{name}");
+        assert!(profile.retreat <= 100, "{name}");
+        assert!(profile.risk <= 100, "{name}");
     }
 }
 
@@ -67,7 +79,7 @@ fn combo_override_replaces_move_branch_per_fighter() {
     }];
     let custom = FighterSpec {
         combo_overrides: &OVERRIDES,
-        ..VESSEL_BRAWLER
+        ..brawler::SPEC
     };
     assert_eq!(custom.cancel_routes(MoveId::Rush1), &CUSTOM_RUSH1);
     assert_eq!(
@@ -75,7 +87,7 @@ fn combo_override_replaces_move_branch_per_fighter() {
         move_spec(MoveId::Rush2).cancel_routes
     );
     assert_eq!(
-        VESSEL_BRAWLER.cancel_routes(MoveId::Rush1),
+        brawler::SPEC.cancel_routes(MoveId::Rush1),
         move_spec(MoveId::Rush1).cancel_routes
     );
 }

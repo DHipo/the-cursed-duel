@@ -146,10 +146,13 @@ impl ActionState {
         else {
             return false;
         };
-        move_spec(move_id)
-            .cancel_routes
+        let spec = move_spec(move_id);
+        spec.cancel_routes
             .iter()
             .any(|route| route.is_open(tick, contact))
+            || spec
+                .technique_window
+                .is_some_and(|w| w.is_open(tick, contact))
     }
 
     /// Remaining committed ticks before the fighter returns to neutral control.

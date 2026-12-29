@@ -1,8 +1,6 @@
 use super::*;
-use crate::archetype::STARTING_ENERGY;
 use crate::combat::ActionState;
 use crate::input::PlayerInputFrame;
-use crate::moves::DEFAULT_MAX_HP;
 use crate::projectiles::DelayedEcho;
 
 const LIGHT: PlayerInputFrame = PlayerInputFrame {
@@ -101,8 +99,10 @@ fn knock_out_awards_the_round_and_starts_the_next_one_fresh() {
     );
     assert_eq!(game.round_number(), 2);
     for slot in [FighterSlot::P1, FighterSlot::P2] {
-        assert_eq!(game.arena().fighter(slot).hp, DEFAULT_MAX_HP);
-        assert_eq!(game.arena().fighter(slot).energy, STARTING_ENERGY);
+        let fighter = game.arena().fighter(slot);
+        let stats = fighter.stats();
+        assert_eq!(fighter.hp, stats.max_hp);
+        assert_eq!(fighter.energy, stats.starting_energy);
     }
     assert!(game.arena().projectiles().is_empty());
 }

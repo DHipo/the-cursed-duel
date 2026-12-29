@@ -121,7 +121,7 @@ fn full_power_scales_projectile_damage_and_size() {
         }
     }
     assert!(radius > projectile_spec(ProjectileKind::GravityPull).radius);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 120);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 120);
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn power_scales_melee_technique_damage() {
         ..PlayerInputFrame::NEUTRAL
     }));
     step_n(&mut sim, 60, DualInputFrame::NEUTRAL);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 168);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 168);
 }
 
 #[test]
@@ -218,5 +218,5 @@ fn full_power_echo_slab_scales_both_impact_and_delayed_echo_damage() {
         }));
     }
     step_n(&mut sim, 60, DualInputFrame::NEUTRAL);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - (80 + 96));
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - (80 + 96));
 }

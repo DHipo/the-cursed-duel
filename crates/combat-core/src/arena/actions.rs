@@ -4,22 +4,23 @@ use glam::{Vec2, Vec3};
 
 use super::movement::step_combat_motion_if_attacking;
 use super::projectiles::spawn_projectile;
-use super::techniques::{pay_for_technique_slot, walk_while_casting};
+use super::techniques::{pay_for_technique, walk_while_casting};
 use crate::DT_SECONDS;
-use crate::archetype::fighter_spec;
 use crate::casting::{CAST_TICKS, CastPower, CastProgress};
 use crate::combat::{
     ActionState, AttackContact, CombatEvent, CombatEvents, FlashTiming, HitstunKind,
 };
 use crate::config::FighterPhysicsConfig;
+use crate::effects::Capability;
+use crate::fighters::fighter_spec;
 use crate::input::{FighterSlot, PlayerInputFrame};
 use crate::input_buffer::{ButtonMask, COMBO_BUFFER_WINDOW};
 use crate::locomotion::{
     FighterState, LocomotionState, advance_locomotion_state, resolve_lock_on_xz,
 };
 use crate::moves::{
-    CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, MoveId,
-    StarterRoute, move_spec,
+    CancelRoute, CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS,
+    MoveId, StarterRoute, TechniqueRoute, move_spec,
 };
 use crate::projectiles::ProjectilePool;
 
@@ -39,17 +40,19 @@ pub(super) fn advance_fighter_tick(
 ) {
     match fighter.action {
         ActionState::Locomotion(LocomotionState::GroundedFree) => {
-            if let Some(action) = try_eval_starters(
+            let spec = fighter_spec(fighter.archetype);
+            if let Some(action) = try_eval_ground_starters(
                 slot,
                 fighter,
-                fighter_spec(fighter.archetype).ground_starters,
+                spec.ground_techniques,
+                spec.ground_starters,
                 input,
                 current_tick,
                 events,
             ) {
                 fighter.action = action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
-            } else if input.guard_down {
+            } else if input.guard_down && fighter.can(Capability::Guard) {
                 fighter.velocity = Vec3::ZERO;
                 fighter.facing = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
                 fighter.action = ActionState::Guarding { blockstun_ticks: 0 };
@@ -160,12 +163,15 @@ pub(super) fn advance_fighter_tick(
             power,
             contact,
         } => {
+            let fighter_data = fighter_spec(fighter.archetype);
             if let Some(next_action) = try_eval_cancel_routes(
                 slot,
                 fighter,
                 move_id,
                 tick,
                 contact,
+                fighter_data.ground_techniques,
+                fighter_data.cancel_routes(move_id),
                 input,
                 current_tick,
                 events,
@@ -228,7 +234,7 @@ pub(super) fn advance_fighter_tick(
                 fighter.action = ActionState::Guarding {
                     blockstun_ticks: blockstun_ticks - 1,
                 };
-            } else if blockstun_ticks == 1 || input.guard_down {
+            } else if fighter.can(Capability::Guard) && (blockstun_ticks == 1 || input.guard_down) {
                 fighter.action = ActionState::Guarding { blockstun_ticks: 0 };
             } else {
                 fighter.action = ActionState::Locomotion(LocomotionState::GroundedFree);
@@ -315,17 +321,17 @@ pub(super) fn advance_fighter_tick(
     }
 }
 
-fn match_trigger(
-    trigger: CancelTrigger,
-    fighter: &mut FighterState,
-    input: PlayerInputFrame,
-    current_tick: u32,
-) -> bool {
+enum TechniqueAttempt {
+    NoMatch,
+    InsufficientEnergy,
+    Started(ActionState),
+}
+
+fn match_trigger(trigger: CancelTrigger, fighter: &mut FighterState, current_tick: u32) -> bool {
+    if trigger.button() == ButtonMask::DASH && !fighter.can(Capability::Dash) {
+        return false;
+    }
     match trigger {
-        CancelTrigger::Technique(btn) => fighter
-            .input_buffer
-            .consume_technique_press(current_tick, COMBO_BUFFER_WINDOW, btn, input.technique_down)
-            .is_some(),
         CancelTrigger::DirButton(dir, btn) => fighter
             .input_buffer
             .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, Some(dir))
@@ -339,11 +345,10 @@ fn match_trigger(
 
 fn apply_cancel_target(
     slot: FighterSlot,
-    fighter: &mut FighterState,
     target: CancelTarget,
     input: PlayerInputFrame,
     events: &mut CombatEvents,
-) -> Option<ActionState> {
+) -> ActionState {
     match target {
         CancelTarget::Move(move_id) => {
             events.push(CombatEvent::MoveStarted {
@@ -351,33 +356,89 @@ fn apply_cancel_target(
                 move_id,
                 charged: false,
             });
-            Some(ActionState::attack(move_id))
+            ActionState::attack(move_id)
         }
         CancelTarget::ChargeableMove(move_id) => {
             if input.heavy_down {
-                return Some(ActionState::ChargingHeavy {
+                return ActionState::ChargingHeavy {
                     move_id,
                     charge_ticks: 1,
-                });
+                };
             }
             events.push(CombatEvent::MoveStarted {
                 attacker: slot,
                 move_id,
                 charged: false,
             });
-            Some(ActionState::attack(move_id))
+            ActionState::attack(move_id)
         }
-        CancelTarget::CastTechnique(tech_slot) => {
-            let move_id = pay_for_technique_slot(slot, fighter, tech_slot, events)?;
-            fighter.velocity = Vec3::ZERO;
-            Some(ActionState::Casting {
-                move_id,
-                tick: 1,
-                progress: CastProgress::default(),
-            })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_eval_techniques(
+    slot: FighterSlot,
+    fighter: &mut FighterState,
+    techniques: &[TechniqueRoute],
+    cast: bool,
+    input: PlayerInputFrame,
+    current_tick: u32,
+    events: &mut CombatEvents,
+) -> TechniqueAttempt {
+    if !fighter.can(Capability::Techniques) {
+        return TechniqueAttempt::NoMatch;
+    }
+    for directional in [true, false] {
+        for route in techniques {
+            if route.direction.is_some() != directional {
+                continue;
+            }
+            if fighter
+                .input_buffer
+                .consume_technique_press(
+                    current_tick,
+                    COMBO_BUFFER_WINDOW,
+                    route.button,
+                    route.direction,
+                    input.technique_down,
+                )
+                .is_some()
+            {
+                return if pay_for_technique(slot, fighter, route.move_id, events) {
+                    TechniqueAttempt::Started(if cast {
+                        fighter.velocity = Vec3::ZERO;
+                        ActionState::Casting {
+                            move_id: route.move_id,
+                            tick: 1,
+                            progress: CastProgress::default(),
+                        }
+                    } else {
+                        ActionState::attack(route.move_id)
+                    })
+                } else {
+                    TechniqueAttempt::InsufficientEnergy
+                };
+            }
         }
-        CancelTarget::InstantTechnique(tech_slot) => {
-            pay_for_technique_slot(slot, fighter, tech_slot, events).map(ActionState::attack)
+    }
+    TechniqueAttempt::NoMatch
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn try_eval_ground_starters(
+    slot: FighterSlot,
+    fighter: &mut FighterState,
+    techniques: &[TechniqueRoute],
+    starters: &[StarterRoute],
+    input: PlayerInputFrame,
+    current_tick: u32,
+    events: &mut CombatEvents,
+) -> Option<ActionState> {
+    match try_eval_techniques(slot, fighter, techniques, true, input, current_tick, events) {
+        TechniqueAttempt::Started(action) => Some(action),
+        TechniqueAttempt::InsufficientEnergy => None,
+        TechniqueAttempt::NoMatch => {
+            try_eval_starters(slot, fighter, starters, input, current_tick, events)
         }
     }
 }
@@ -390,13 +451,13 @@ fn try_eval_starters(
     current_tick: u32,
     events: &mut CombatEvents,
 ) -> Option<ActionState> {
-    for tier in [2_u8, 1, 0] {
+    for tier in [1_u8, 0] {
         for route in starters {
             if route.trigger.specificity() != tier {
                 continue;
             }
-            if match_trigger(route.trigger, fighter, input, current_tick) {
-                return apply_cancel_target(slot, fighter, route.target, input, events);
+            if match_trigger(route.trigger, fighter, current_tick) {
+                return Some(apply_cancel_target(slot, route.target, input, events));
             }
         }
     }
@@ -404,24 +465,43 @@ fn try_eval_starters(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn try_eval_cancel_routes(
+pub(super) fn try_eval_cancel_routes(
     slot: FighterSlot,
     fighter: &mut FighterState,
     move_id: MoveId,
     tick: u16,
     contact: AttackContact,
+    techniques: &[TechniqueRoute],
+    routes: &[CancelRoute],
     input: PlayerInputFrame,
     current_tick: u32,
     events: &mut CombatEvents,
 ) -> Option<ActionState> {
-    let routes = fighter_spec(fighter.archetype).cancel_routes(move_id);
-    for tier in [2_u8, 1, 0] {
+    if move_spec(move_id)
+        .technique_window
+        .is_some_and(|w| w.is_open(tick, contact))
+    {
+        match try_eval_techniques(
+            slot,
+            fighter,
+            techniques,
+            false,
+            input,
+            current_tick,
+            events,
+        ) {
+            TechniqueAttempt::Started(action) => return Some(action),
+            TechniqueAttempt::InsufficientEnergy => return None,
+            TechniqueAttempt::NoMatch => {}
+        }
+    }
+    for tier in [1_u8, 0] {
         for route in routes {
             if route.trigger.specificity() != tier || !route.is_open(tick, contact) {
                 continue;
             }
-            if match_trigger(route.trigger, fighter, input, current_tick) {
-                return apply_cancel_target(slot, fighter, route.target, input, events);
+            if match_trigger(route.trigger, fighter, current_tick) {
+                return Some(apply_cancel_target(slot, route.target, input, events));
             }
         }
     }

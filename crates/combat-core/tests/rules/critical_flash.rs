@@ -44,9 +44,12 @@ fn critical_flash_triggers_in_just_frame_window_and_activates_awakened_zone() {
         }
     }
     assert!(flashed);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - CRITICAL_FLASH_DAMAGE);
-    assert_eq!(sim.p1().awakened_ticks, AWAKENED_DURATION_TICKS);
-    assert!(sim.p1().energy > STARTING_ENERGY);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - CRITICAL_FLASH_DAMAGE);
+    assert_eq!(
+        sim.p1().effect_ticks_left(EffectId::Zone),
+        Some(effect_spec(EffectId::Zone).duration_ticks)
+    );
+    assert!(sim.p1().energy > sim.p1().stats().starting_energy);
 }
 
 // --- Stage 1.4 Timed Critical Flash, Combat Energy & Casting Tests ---
@@ -78,25 +81,29 @@ fn jab_with_follow_up_press(mut sim: ArenaSimulation, lead: Option<usize>) -> Ar
 fn normal_hit_becomes_critical_flash_when_pressed_on_impact() {
     for lead in 0..3 {
         let sim = jab_with_follow_up_press(close_range_duel(), Some(lead));
-        assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 90, "lead={lead}");
-        assert_eq!(sim.p1().awakened_ticks, AWAKENED_DURATION_TICKS);
+        assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 90, "lead={lead}");
+        assert_eq!(
+            sim.p1().effect_ticks_left(EffectId::Zone),
+            Some(effect_spec(EffectId::Zone).duration_ticks)
+        );
     }
 }
 
 #[test]
 fn follow_up_press_outside_flash_window_is_a_normal_hit() {
     let sim = jab_with_follow_up_press(close_range_duel(), Some(3));
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 45);
-    assert_eq!(sim.p1().awakened_ticks, 0);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 45);
+    assert_eq!(sim.p1().effect_ticks_left(EffectId::Zone), None);
 }
 
 #[test]
 fn mashing_during_startup_forfeits_the_critical_flash() {
     let mut sim = close_range_duel();
-    while sim.p2().hp == DEFAULT_MAX_HP {
+    let max_hp = sim.p2().stats().max_hp;
+    while sim.p2().hp == max_hp {
         let _ = sim.step(p1_tap_light());
     }
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 45);
+    assert_eq!(sim.p2().hp, max_hp - 45);
 }
 
 #[test]
@@ -135,5 +142,5 @@ fn timed_critical_flash_press_does_not_auto_cancel_into_rush2() {
         }
     }
     assert!(!canceled_to_rush2);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - 90);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - 90);
 }

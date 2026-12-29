@@ -194,9 +194,10 @@ impl InputBuffer {
         current_tick: u32,
         window: u16,
         btn: ButtonMask,
+        dir_filter: Option<RelDir>,
         technique_down_now: bool,
     ) -> Option<RelDir> {
-        self.consume_matching(current_tick, window, btn, None, !technique_down_now)
+        self.consume_matching(current_tick, window, btn, dir_filter, !technique_down_now)
     }
 
     fn consume_matching(

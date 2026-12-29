@@ -10,7 +10,7 @@ use combat_core::{
     MatchPhase, MatchSimulation, SIMULATION_HZ,
 };
 
-const MATCHES_PER_ROW: u32 = 400;
+const MATCHES_PER_ROW: u32 = 2000;
 const MAX_TICKS_PER_MATCH: u32 = 60_000;
 const MAX_THREADS: usize = 6;
 

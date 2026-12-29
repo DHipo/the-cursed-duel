@@ -1,4 +1,4 @@
-use crate::archetype::FighterArchetype;
+use crate::fighters::FighterArchetype;
 
 /// Ticks spent casting a technique from neutral (600 ms) before its own startup begins.
 pub const CAST_TICKS: u16 = 36;

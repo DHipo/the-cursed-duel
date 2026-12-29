@@ -1,6 +1,6 @@
-use crate::archetype::FighterArchetype;
 use crate::arena::ArenaSimulation;
 use crate::combat::CombatEvents;
+use crate::fighters::FighterArchetype;
 use crate::input::{DualInputFrame, FighterSlot};
 
 /// Rounds a fighter needs to take the match (best of 3).

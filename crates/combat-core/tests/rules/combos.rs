@@ -51,7 +51,7 @@ fn rush_chain_cancels_on_hit_into_finisher_knockback() {
             MoveId::RushFinisher
         ]
     );
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - (45 + 55 + 70 + 110));
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - (45 + 55 + 70 + 110));
     assert!(matches!(
         sim.p2().action,
         ActionState::Hitstun {
@@ -154,8 +154,8 @@ fn simultaneous_strikes_trigger_symmetric_clash_with_zero_damage() {
         }
     }
     assert!(clashed);
-    assert_eq!(sim.p1().hp, DEFAULT_MAX_HP);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim.p1().hp, sim.p1().stats().max_hp);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp);
 }
 
 #[test]

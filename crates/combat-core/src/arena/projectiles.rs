@@ -15,11 +15,11 @@ use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
 use crate::projectiles::{
     DelayedEcho, ECHO_BLOCKSTUN_TICKS, ECHO_CHIP_DAMAGE, ECHO_DETONATION_DELAY_TICKS,
-    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileKind, ProjectilePool, projectile_spec,
+    MAX_ACTIVE_PROJECTILES, PROJECTILE_SPAWN_FORWARD, Projectile, ProjectileKind, ProjectilePool,
+    projectile_spec,
 };
 
 const PROJECTILE_SPAWN_HEIGHT: f32 = 1.1;
-const PROJECTILE_SPAWN_FORWARD: f32 = 1.1;
 
 pub(super) fn spawn_projectile(
     owner: FighterSlot,
@@ -48,7 +48,10 @@ pub(super) fn spawn_projectile(
         position: spawn_pos,
         velocity: dir * spec.speed,
         radius: spec.radius * power.radius_scale(),
-        damage: power.scale_damage(spec.damage),
+        damage: caster.outgoing_damage(power.scale_damage(spec.damage)),
+        planted_echo_damage: spec
+            .planted_echo_damage
+            .map(|echo| caster.outgoing_damage(power.scale_damage(echo))),
         power,
         ticks_left: spec.lifetime_ticks,
     });
@@ -184,15 +187,15 @@ pub(super) fn step_and_resolve_projectiles(
             continue;
         }
 
-        let damage = proj.damage;
+        let damage = defender.incoming_damage(proj.damage);
         defender.hp = defender.hp.saturating_sub(damage);
         defender.hitstop_ticks = spec.hitstop_ticks;
 
-        if let Some(echo_damage) = spec.planted_echo_damage {
+        if let Some(echo_damage) = proj.planted_echo_damage {
             defender.pending_echo = Some(DelayedEcho {
                 attacker: attacker_slot,
                 ticks_left: ECHO_DETONATION_DELAY_TICKS,
-                damage: proj.power.scale_damage(echo_damage),
+                damage: echo_damage,
             });
         }
         let away = resolve_lock_on_xz(attacker_pos, defender.position, attacker_fwd);
@@ -220,6 +223,7 @@ pub(super) fn step_and_resolve_projectiles(
 pub(super) fn tick_pending_echo(
     slot: FighterSlot,
     defender: &mut FighterState,
+    attacker: &FighterState,
     events: &mut CombatEvents,
 ) {
     let Some(mut echo) = defender.pending_echo else {
@@ -237,18 +241,20 @@ pub(super) fn tick_pending_echo(
     }
 
     if matches!(defender.action, ActionState::Guarding { .. }) {
-        defender.hp = defender.hp.saturating_sub(ECHO_CHIP_DAMAGE);
+        let chip = defender.incoming_damage(attacker.outgoing_damage(ECHO_CHIP_DAMAGE));
+        defender.hp = defender.hp.saturating_sub(chip);
         defender.action = ActionState::Guarding {
             blockstun_ticks: ECHO_BLOCKSTUN_TICKS,
         };
         events.push(CombatEvent::DelayedDetonation {
             attacker: echo.attacker,
             defender: slot,
-            damage: ECHO_CHIP_DAMAGE,
+            damage: chip,
             blocked: true,
         });
     } else {
-        defender.hp = defender.hp.saturating_sub(echo.damage);
+        let damage = defender.incoming_damage(echo.damage);
+        defender.hp = defender.hp.saturating_sub(damage);
         defender.hitstop_ticks = 6;
         defender.action = ActionState::Hitstun {
             kind: HitstunKind::Light,
@@ -258,7 +264,7 @@ pub(super) fn tick_pending_echo(
         events.push(CombatEvent::DelayedDetonation {
             attacker: echo.attacker,
             defender: slot,
-            damage: echo.damage,
+            damage,
             blocked: false,
         });
     }

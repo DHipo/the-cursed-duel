@@ -10,13 +10,11 @@ mod vanish;
 use glam::{Vec2, Vec3};
 
 use crate::Tick;
-use crate::archetype::{
-    ENERGY_REGEN_AMOUNT, ENERGY_REGEN_INTERVAL_TICKS, FighterArchetype, MAX_ENERGY,
-    scale_energy_gain,
-};
 use crate::camera::CameraPose;
 use crate::combat::{ActionState, CombatEvent, CombatEvents};
 use crate::config::{ConfigError, SimConfig};
+use crate::economy::ENERGY_REGEN_INTERVAL_TICKS;
+use crate::fighters::FighterArchetype;
 use crate::frame_meter::{FrameMeter, FrameStateKind};
 use crate::input::{DualInputFrame, FighterSlot};
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
@@ -158,7 +156,7 @@ impl ArenaSimulation {
             self.p1.input_buffer.freeze_age_for_hitstop();
             true
         } else {
-            tick_energy_and_zone(&mut self.p1, current_tick);
+            tick_energy_and_effects(&mut self.p1, current_tick);
             false
         };
         let p2_frozen = if self.p2.hitstop_ticks > 0 {
@@ -166,15 +164,15 @@ impl ArenaSimulation {
             self.p2.input_buffer.freeze_age_for_hitstop();
             true
         } else {
-            tick_energy_and_zone(&mut self.p2, current_tick);
+            tick_energy_and_effects(&mut self.p2, current_tick);
             false
         };
 
         if !p1_frozen {
-            tick_pending_echo(FighterSlot::P1, &mut self.p1, &mut events);
+            tick_pending_echo(FighterSlot::P1, &mut self.p1, &self.p2, &mut events);
         }
         if !p2_frozen {
-            tick_pending_echo(FighterSlot::P2, &mut self.p2, &mut events);
+            tick_pending_echo(FighterSlot::P2, &mut self.p2, &self.p1, &mut events);
         }
 
         // Phase 3 & 4: Action transitions, BT3 techniques, cancel DAG, kinematics & homing.
@@ -385,18 +383,11 @@ const fn should_auto_lock_facing(action: ActionState) -> bool {
     )
 }
 
-/// Passive regeneration plus the Awakened Zone timer, which also carries the flash stacks.
-fn tick_energy_and_zone(fighter: &mut FighterState, current_tick: u32) {
-    fighter.awakened_ticks = fighter.awakened_ticks.saturating_sub(1);
-    if fighter.awakened_ticks == 0 {
-        fighter.flash_stacks = 0;
-    }
+/// Advances active effects and passive energy regeneration.
+fn tick_energy_and_effects(fighter: &mut FighterState, current_tick: u32) {
+    fighter.tick_effects();
     if current_tick % ENERGY_REGEN_INTERVAL_TICKS == ENERGY_REGEN_INTERVAL_TICKS - 1 {
-        gain_energy(fighter, ENERGY_REGEN_AMOUNT);
+        let regen = fighter.stats().energy_regen;
+        fighter.gain_energy(regen);
     }
-}
-
-fn gain_energy(fighter: &mut FighterState, base_gain: u16) {
-    let gain = scale_energy_gain(base_gain, fighter.awakened_ticks > 0);
-    fighter.energy = fighter.energy.saturating_add(gain).min(MAX_ENERGY);
 }

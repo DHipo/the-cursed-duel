@@ -1,7 +1,7 @@
-use crate::archetype::TechniqueSlot;
 use crate::combat::AttackContact;
+use crate::fighters::{brawler, common, tactician};
 use crate::input_buffer::{ButtonMask, RelDir};
-use crate::projectiles::ProjectileKind;
+use crate::projectiles::{ProjectileKind, ProjectileSpec, projectile_spec};
 
 /// Hold duration (ticks) required for `HeavySmash` to become fully charged (guard-break).
 pub const HEAVY_FULL_CHARGE_TICKS: u16 = 16;
@@ -14,9 +14,6 @@ pub const VANISH_DURATION_TICKS: u16 = 10;
 
 /// Short anti-double-tap cooldown (ticks) between vanishes (now gated primarily by energy).
 pub const VANISH_COOLDOWN_TICKS: u16 = 18;
-
-/// Starting and maximum health points for fighters.
-pub const DEFAULT_MAX_HP: u16 = 1000;
 
 /// Exhaustive move identifier table for the mirror BT3 kit + 2 asymmetric archetype kits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -154,11 +151,43 @@ pub enum CancelCondition {
     OnHit,
 }
 
+impl CancelCondition {
+    #[must_use]
+    pub const fn is_met(self, contact: AttackContact) -> bool {
+        match self {
+            Self::Always => true,
+            Self::OnHitOrBlock => !matches!(contact, AttackContact::Whiffed),
+            Self::OnHit => matches!(contact, AttackContact::HitConfirmed),
+        }
+    }
+}
+
+/// Tick range and contact condition during which a move may cancel into a fighter's techniques.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CancelWindow {
+    pub start_tick: u16,
+    pub end_tick: u16,
+    pub condition: CancelCondition,
+}
+
+impl CancelWindow {
+    #[must_use]
+    pub const fn is_open(self, tick: u16, contact: AttackContact) -> bool {
+        tick >= self.start_tick && tick <= self.end_tick && self.condition.is_met(contact)
+    }
+}
+
+/// Grounded technique input binding on a fighter's kit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TechniqueRoute {
+    pub direction: Option<RelDir>,
+    pub button: ButtonMask,
+    pub move_id: MoveId,
+}
+
 /// Input matcher for starter and cancel routes, ordered by specificity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CancelTrigger {
-    /// `technique_down` held + button pressed (highest specificity: 2).
-    Technique(ButtonMask),
     /// Specific relative direction + button pressed (specificity: 1).
     DirButton(RelDir, ButtonMask),
     /// Any direction + button pressed (specificity: 0).
@@ -169,7 +198,6 @@ impl CancelTrigger {
     #[must_use]
     pub const fn specificity(self) -> u8 {
         match self {
-            Self::Technique(_) => 2,
             Self::DirButton(_, _) => 1,
             Self::AnyButton(_) => 0,
         }
@@ -178,7 +206,7 @@ impl CancelTrigger {
     #[must_use]
     pub const fn button(self) -> ButtonMask {
         match self {
-            Self::Technique(btn) | Self::DirButton(_, btn) | Self::AnyButton(btn) => btn,
+            Self::DirButton(_, btn) | Self::AnyButton(btn) => btn,
         }
     }
 }
@@ -190,17 +218,6 @@ pub enum CancelTarget {
     Move(MoveId),
     /// Enters `ChargingHeavy` while `Heavy` is held, or starts `MoveId` immediately on tap.
     ChargeableMove(MoveId),
-    /// Pays energy for `TechniqueSlot` and enters mobile `Casting` (boostable).
-    CastTechnique(TechniqueSlot),
-    /// Pays energy for `TechniqueSlot` and fires immediately at `Base` power (combo cancel).
-    InstantTechnique(TechniqueSlot),
-}
-
-impl CancelTarget {
-    #[must_use]
-    pub const fn is_technique(self) -> bool {
-        matches!(self, Self::CastTechnique(_) | Self::InstantTechnique(_))
-    }
 }
 
 /// Command route evaluated from neutral ground or airborne locomotion.
@@ -224,14 +241,48 @@ impl CancelRoute {
     /// Whether the route can be taken on this move tick with the contact made so far.
     #[must_use]
     pub const fn is_open(&self, tick: u16, contact: AttackContact) -> bool {
-        tick >= self.start_tick
-            && tick <= self.end_tick
-            && match self.condition {
-                CancelCondition::Always => true,
-                CancelCondition::OnHitOrBlock => !matches!(contact, AttackContact::Whiffed),
-                CancelCondition::OnHit => matches!(contact, AttackContact::HitConfirmed),
-            }
+        tick >= self.start_tick && tick <= self.end_tick && self.condition.is_met(contact)
     }
+}
+
+/// Validates a fighter's grounded technique table: unique triggers, directional routes before
+/// plain ones of the same button, valid energy costs for `max_energy`, and matching projectile credits.
+pub fn validate_technique_routes(
+    routes: &[TechniqueRoute],
+    max_energy: u16,
+) -> Result<(), &'static str> {
+    validate_technique_routes_with(routes, max_energy, move_spec, projectile_spec)
+}
+
+fn validate_technique_routes_with(
+    routes: &[TechniqueRoute],
+    max_energy: u16,
+    lookup_move: fn(MoveId) -> &'static MoveSpec,
+    lookup_projectile: fn(ProjectileKind) -> &'static ProjectileSpec,
+) -> Result<(), &'static str> {
+    for (i, a) in routes.iter().enumerate() {
+        let spec = lookup_move(a.move_id);
+        if spec.energy_cost < 1 || spec.energy_cost > max_energy {
+            return Err("technique energy cost out of range");
+        }
+        if let Some(kind) = spec.spawns_projectile()
+            && lookup_projectile(kind).move_id != a.move_id
+        {
+            return Err("thrown projectile does not report its technique");
+        }
+        for b in &routes[i + 1..] {
+            if a.button != b.button {
+                continue;
+            }
+            if a.direction.is_none() && b.direction.is_some() {
+                return Err("plain technique route precedes directional route of the same button");
+            }
+            if a.direction == b.direction {
+                return Err("duplicate technique trigger");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validates that starter routes are ordered without shadowing or duplicate triggers.
@@ -291,9 +342,11 @@ pub struct MoveSpec {
     pub startup_homing_deg_per_tick: f32,
     pub airborne_move: bool,
     pub super_armor_startup: bool,
+    pub energy_cost: u16,
     pub motion: MoveMotion,
     pub payload: MovePayload,
     pub cancel_routes: &'static [CancelRoute],
+    pub technique_window: Option<CancelWindow>,
 }
 
 impl MoveSpec {
@@ -348,627 +401,25 @@ impl MoveSpec {
     }
 }
 
-const DEFAULT_STEP_STOP_DISTANCE: f32 = 1.05;
-
-const RUSH1_CANCELS: [CancelRoute; 6] = [
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::Technique(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Secondary),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::Technique(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Primary),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::DirButton(RelDir::Toward, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::LiftStrike),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::DirButton(RelDir::Away, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::SweepKick),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::ChargeableMove(MoveId::HeavySmash),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::Rush2),
-    },
-];
-
-const RUSH2_CANCELS: [CancelRoute; 6] = [
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 18,
-        trigger: CancelTrigger::Technique(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Secondary),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 18,
-        trigger: CancelTrigger::Technique(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Primary),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 17,
-        trigger: CancelTrigger::DirButton(RelDir::Toward, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::LiftStrike),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 17,
-        trigger: CancelTrigger::DirButton(RelDir::Away, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::SweepKick),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 17,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::ChargeableMove(MoveId::HeavySmash),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 17,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::Rush3),
-    },
-];
-
-const RUSH3_CANCELS: [CancelRoute; 6] = [
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 22,
-        trigger: CancelTrigger::Technique(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Secondary),
-    },
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 22,
-        trigger: CancelTrigger::Technique(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::InstantTechnique(TechniqueSlot::Primary),
-    },
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 20,
-        trigger: CancelTrigger::DirButton(RelDir::Toward, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::LiftStrike),
-    },
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 20,
-        trigger: CancelTrigger::DirButton(RelDir::Away, ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::SweepKick),
-    },
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 20,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::ChargeableMove(MoveId::HeavySmash),
-    },
-    CancelRoute {
-        start_tick: 8,
-        end_tick: 20,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHit,
-        target: CancelTarget::Move(MoveId::RushFinisher),
-    },
-];
-
-const LIFT_STRIKE_CANCELS: [CancelRoute; 1] = [CancelRoute {
-    start_tick: 10,
-    end_tick: 26,
-    trigger: CancelTrigger::AnyButton(ButtonMask::DASH),
-    condition: CancelCondition::OnHit,
-    target: CancelTarget::Move(MoveId::AirPursuit),
-}];
-
-const AIR_PURSUIT_CANCELS: [CancelRoute; 2] = [
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 14,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        condition: CancelCondition::Always,
-        target: CancelTarget::Move(MoveId::AirSmashDown),
-    },
-    CancelRoute {
-        start_tick: 7,
-        end_tick: 14,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        condition: CancelCondition::Always,
-        target: CancelTarget::Move(MoveId::AirRush1),
-    },
-];
-
-const AIR_RUSH1_CANCELS: [CancelRoute; 2] = [
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::AirSmashDown),
-    },
-    CancelRoute {
-        start_tick: 6,
-        end_tick: 15,
-        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
-        condition: CancelCondition::OnHitOrBlock,
-        target: CancelTarget::Move(MoveId::AirRush2),
-    },
-];
-
-const AIR_RUSH2_CANCELS: [CancelRoute; 1] = [CancelRoute {
-    start_tick: 7,
-    end_tick: 16,
-    trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
-    condition: CancelCondition::OnHitOrBlock,
-    target: CancelTarget::Move(MoveId::AirSmashDown),
-}];
-
-static RUSH1_SPEC: MoveSpec = MoveSpec {
-    label: "Rush1",
-    startup_ticks: 5,
-    active_ticks: 3,
-    recovery_ticks: 10,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 5.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.95,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.52,
-        base_damage: 45,
-        charged_damage: 45,
-        hitstop_ticks: 5,
-        charged_hitstop_ticks: 5,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 35,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 16,
-            pushback_speed: 3.0,
-        },
-    }),
-    cancel_routes: &RUSH1_CANCELS,
-};
-
-static RUSH2_SPEC: MoveSpec = MoveSpec {
-    label: "Rush2",
-    startup_ticks: 6,
-    active_ticks: 3,
-    recovery_ticks: 12,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 5.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.54,
-        base_damage: 55,
-        charged_damage: 55,
-        hitstop_ticks: 6,
-        charged_hitstop_ticks: 6,
-        blockstun_ticks: 12,
-        energy_gain_on_hit: 40,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 18,
-            pushback_speed: 3.2,
-        },
-    }),
-    cancel_routes: &RUSH2_CANCELS,
-};
-
-static RUSH3_SPEC: MoveSpec = MoveSpec {
-    label: "Rush3",
-    startup_ticks: 7,
-    active_ticks: 4,
-    recovery_ticks: 14,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.58,
-        base_damage: 70,
-        charged_damage: 70,
-        hitstop_ticks: 7,
-        charged_hitstop_ticks: 7,
-        blockstun_ticks: 13,
-        energy_gain_on_hit: 45,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::LightFlinch {
-            stun_ticks: 21,
-            pushback_speed: 3.8,
-        },
-    }),
-    cancel_routes: &RUSH3_CANCELS,
-};
-
-static RUSH_FINISHER_SPEC: MoveSpec = MoveSpec {
-    label: "RushFinisher",
-    startup_ticks: 8,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 9.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 7.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.10,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.62,
-        base_damage: 110,
-        charged_damage: 110,
-        hitstop_ticks: 11,
-        charged_hitstop_ticks: 11,
-        blockstun_ticks: 14,
-        energy_gain_on_hit: 55,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::HeavyKnockback {
-            stun_ticks: 28,
-            speed_xz: 13.5,
-            speed_y: 3.2,
-        },
-    }),
-    cancel_routes: &[],
-};
-
-static HEAVY_SMASH_SPEC: MoveSpec = MoveSpec {
-    label: "HeavySmash",
-    startup_ticks: 10,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 8.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 7.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.10,
-        hitbox_height: 1.05,
-        hitbox_radius: 0.65,
-        base_damage: 120,
-        charged_damage: 175,
-        hitstop_ticks: 10,
-        charged_hitstop_ticks: 15,
-        blockstun_ticks: 15,
-        energy_gain_on_hit: 55,
-        can_critical_flash: true,
-        guard_break: GuardBreak::WhenCharged,
-        reaction: HitReaction::HeavyKnockback {
-            stun_ticks: 32,
-            speed_xz: 15.0,
-            speed_y: 3.8,
-        },
-    }),
-    cancel_routes: &[],
-};
-
-static LIFT_STRIKE_SPEC: MoveSpec = MoveSpec {
-    label: "LiftStrike",
-    startup_ticks: 9,
-    active_ticks: 4,
-    recovery_ticks: 17,
-    startup_homing_deg_per_tick: 9.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.10,
-        hitbox_radius: 0.60,
-        base_damage: 95,
-        charged_damage: 95,
-        hitstop_ticks: 11,
-        charged_hitstop_ticks: 11,
-        blockstun_ticks: 10,
-        energy_gain_on_hit: 45,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::Launch {
-            stun_ticks: 44,
-            speed_xz: 2.0,
-            speed_y: 12.0,
-        },
-    }),
-    cancel_routes: &LIFT_STRIKE_CANCELS,
-};
-
-static SWEEP_KICK_SPEC: MoveSpec = MoveSpec {
-    label: "SweepKick",
-    startup_ticks: 10,
-    active_ticks: 4,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 8.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 5.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 0.45,
-        hitbox_radius: 0.60,
-        base_damage: 90,
-        charged_damage: 90,
-        hitstop_ticks: 9,
-        charged_hitstop_ticks: 9,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 45,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::SweepKnockdown {
-            knockdown_ticks: 26,
-        },
-    }),
-    cancel_routes: &[],
-};
-
-static AIR_PURSUIT_SPEC: MoveSpec = MoveSpec {
-    label: "AirPursuit",
-    startup_ticks: 14,
-    active_ticks: 0,
-    recovery_ticks: 0,
-    startup_homing_deg_per_tick: 25.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    motion: MoveMotion::Pursuit3D {
-        speed: 22.0,
-        stop_distance: 1.25,
-    },
-    payload: MovePayload::Movement,
-    cancel_routes: &AIR_PURSUIT_CANCELS,
-};
-
-static AIR_RUSH1_SPEC: MoveSpec = MoveSpec {
-    label: "AirRush1",
-    startup_ticks: 5,
-    active_ticks: 3,
-    recovery_ticks: 10,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 4.5,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.95,
-        hitbox_height: 1.00,
-        hitbox_radius: 0.56,
-        base_damage: 50,
-        charged_damage: 50,
-        hitstop_ticks: 5,
-        charged_hitstop_ticks: 5,
-        blockstun_ticks: 10,
-        energy_gain_on_hit: 35,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::AirJuggle {
-            stun_ticks: 24,
-            speed_xz: 1.6,
-            speed_y: 4.5,
-        },
-    }),
-    cancel_routes: &AIR_RUSH1_CANCELS,
-};
-
-static AIR_RUSH2_SPEC: MoveSpec = MoveSpec {
-    label: "AirRush2",
-    startup_ticks: 6,
-    active_ticks: 3,
-    recovery_ticks: 11,
-    startup_homing_deg_per_tick: 12.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 4.8,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.00,
-        hitbox_height: 1.00,
-        hitbox_radius: 0.58,
-        base_damage: 65,
-        charged_damage: 65,
-        hitstop_ticks: 6,
-        charged_hitstop_ticks: 6,
-        blockstun_ticks: 11,
-        energy_gain_on_hit: 40,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::AirJuggle {
-            stun_ticks: 26,
-            speed_xz: 1.8,
-            speed_y: 4.8,
-        },
-    }),
-    cancel_routes: &AIR_RUSH2_CANCELS,
-};
-
-static AIR_SMASH_DOWN_SPEC: MoveSpec = MoveSpec {
-    label: "AirSmashDown",
-    startup_ticks: 8,
-    active_ticks: 4,
-    recovery_ticks: 16,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: true,
-    super_armor_startup: false,
-    motion: MoveMotion::StartupStep {
-        speed: 6.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 1.05,
-        hitbox_height: 0.95,
-        hitbox_radius: 0.65,
-        base_damage: 125,
-        charged_damage: 125,
-        hitstop_ticks: 13,
-        charged_hitstop_ticks: 13,
-        blockstun_ticks: 14,
-        energy_gain_on_hit: 50,
-        can_critical_flash: true,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::MeteorSlam {
-            stun_ticks: 30,
-            speed_xz: 6.0,
-            speed_y: -16.0,
-        },
-    }),
-    cancel_routes: &[],
-};
-
-// --- Stage 1.3 Asymmetric Archetype Signature Techniques ---
-
-static ECHO_SLAB_SPEC: MoveSpec = MoveSpec {
-    label: "EchoSlab",
-    startup_ticks: 7,
-    active_ticks: 2,
-    recovery_ticks: 13,
-    startup_homing_deg_per_tick: 16.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::EchoSlab),
-    cancel_routes: &[],
-};
-
-static SHOCKWAVE_SLAM_SPEC: MoveSpec = MoveSpec {
-    label: "ShockwaveSlam",
-    startup_ticks: 12,
-    active_ticks: 5,
-    recovery_ticks: 18,
-    startup_homing_deg_per_tick: 10.0,
-    airborne_move: false,
-    super_armor_startup: true,
-    motion: MoveMotion::StartupStep {
-        speed: 3.0,
-        stop_distance: DEFAULT_STEP_STOP_DISTANCE,
-    },
-    payload: MovePayload::Melee(MeleeStrike {
-        hitbox_forward: 0.0,
-        hitbox_height: 0.90,
-        hitbox_radius: 2.60,
-        base_damage: 135,
-        charged_damage: 135,
-        hitstop_ticks: 13,
-        charged_hitstop_ticks: 13,
-        blockstun_ticks: 16,
-        energy_gain_on_hit: 0,
-        can_critical_flash: false,
-        guard_break: GuardBreak::Never,
-        reaction: HitReaction::Launch {
-            stun_ticks: 38,
-            speed_xz: 5.5,
-            speed_y: 9.5,
-        },
-    }),
-    cancel_routes: &[],
-};
-
-static GRAVITY_PULL_ORB_SPEC: MoveSpec = MoveSpec {
-    label: "GravityPull",
-    startup_ticks: 9,
-    active_ticks: 2,
-    recovery_ticks: 14,
-    startup_homing_deg_per_tick: 16.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::GravityPull),
-    cancel_routes: &[],
-};
-
-static REPULSOR_BLAST_SPEC: MoveSpec = MoveSpec {
-    label: "RepulsorBlast",
-    startup_ticks: 11,
-    active_ticks: 2,
-    recovery_ticks: 16,
-    startup_homing_deg_per_tick: 14.0,
-    airborne_move: false,
-    super_armor_startup: false,
-    motion: MoveMotion::Stationary,
-    payload: MovePayload::Projectile(ProjectileKind::Repulsor),
-    cancel_routes: &[],
-};
-
 /// Exhaustive compile-time lookup of static frame data for any [`MoveId`].
 #[must_use]
 pub const fn move_spec(id: MoveId) -> &'static MoveSpec {
     match id {
-        MoveId::Rush1 => &RUSH1_SPEC,
-        MoveId::Rush2 => &RUSH2_SPEC,
-        MoveId::Rush3 => &RUSH3_SPEC,
-        MoveId::RushFinisher => &RUSH_FINISHER_SPEC,
-        MoveId::HeavySmash => &HEAVY_SMASH_SPEC,
-        MoveId::LiftStrike => &LIFT_STRIKE_SPEC,
-        MoveId::SweepKick => &SWEEP_KICK_SPEC,
-        MoveId::AirPursuit => &AIR_PURSUIT_SPEC,
-        MoveId::AirRush1 => &AIR_RUSH1_SPEC,
-        MoveId::AirRush2 => &AIR_RUSH2_SPEC,
-        MoveId::AirSmashDown => &AIR_SMASH_DOWN_SPEC,
-        MoveId::EchoSlab => &ECHO_SLAB_SPEC,
-        MoveId::ShockwaveSlam => &SHOCKWAVE_SLAM_SPEC,
-        MoveId::GravityPullOrb => &GRAVITY_PULL_ORB_SPEC,
-        MoveId::RepulsorBlast => &REPULSOR_BLAST_SPEC,
+        MoveId::Rush1 => &common::RUSH1_SPEC,
+        MoveId::Rush2 => &common::RUSH2_SPEC,
+        MoveId::Rush3 => &common::RUSH3_SPEC,
+        MoveId::RushFinisher => &common::RUSH_FINISHER_SPEC,
+        MoveId::HeavySmash => &common::HEAVY_SMASH_SPEC,
+        MoveId::LiftStrike => &common::LIFT_STRIKE_SPEC,
+        MoveId::SweepKick => &common::SWEEP_KICK_SPEC,
+        MoveId::AirPursuit => &common::AIR_PURSUIT_SPEC,
+        MoveId::AirRush1 => &common::AIR_RUSH1_SPEC,
+        MoveId::AirRush2 => &common::AIR_RUSH2_SPEC,
+        MoveId::AirSmashDown => &common::AIR_SMASH_DOWN_SPEC,
+        MoveId::EchoSlab => &brawler::ECHO_SLAB_SPEC,
+        MoveId::ShockwaveSlam => &brawler::SHOCKWAVE_SLAM_SPEC,
+        MoveId::GravityPullOrb => &tactician::GRAVITY_PULL_ORB_SPEC,
+        MoveId::RepulsorBlast => &tactician::REPULSOR_BLAST_SPEC,
     }
 }
 

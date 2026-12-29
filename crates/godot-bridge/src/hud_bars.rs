@@ -1,6 +1,6 @@
 use combat_core::{
-    DEFAULT_MAX_HP, FighterSlot, FighterState, MAX_ENERGY, MatchPhase, MatchSimulation,
-    ROUND_TICKS, ROUNDS_TO_WIN, RoundEnd, RoundOutcome, SIMULATION_HZ,
+    FighterSlot, FighterState, MatchPhase, MatchSimulation, ROUND_TICKS, ROUNDS_TO_WIN, RoundEnd,
+    RoundOutcome, SIMULATION_HZ,
 };
 use godot::builtin::Side;
 use godot::classes::{CanvasLayer, ColorRect, Control, Label, Node};
@@ -45,14 +45,13 @@ impl HudSide {
     }
 }
 
-/// Fixed-height rectangle whose width follows a value; only touches Godot when the value changes.
+/// Fixed-height rectangle whose width follows a value; only touches Godot when value or max changes.
 struct Bar {
     fill: Gd<ColorRect>,
     side: HudSide,
     top: f32,
     height: f32,
-    max: u16,
-    shown: Option<u16>,
+    shown: Option<(u16, u16)>,
 }
 
 impl Bar {
@@ -61,7 +60,6 @@ impl Bar {
         side: HudSide,
         top: f32,
         height: f32,
-        max: u16,
         color: Color,
     ) -> Self {
         let background = add_rect(canvas, BACKGROUND);
@@ -71,21 +69,20 @@ impl Bar {
             side,
             top,
             height,
-            max,
             shown: None,
         }
     }
 
-    fn show(&mut self, value: u16) {
-        if self.shown == Some(value) {
+    fn show(&mut self, value: u16, max: u16) {
+        if self.shown == Some((value, max)) {
             return;
         }
-        self.shown = Some(value);
+        self.shown = Some((value, max));
         self.side.place(
             &mut self.fill.clone().upcast(),
             MARGIN,
             self.top,
-            bar_width(value, self.max, BAR_WIDTH),
+            bar_width(value, max, BAR_WIDTH),
             self.height,
         );
     }
@@ -102,15 +99,8 @@ impl FighterHud {
     fn attach(canvas: &mut Gd<CanvasLayer>, side: HudSide) -> Self {
         let mut inset = MARGIN;
         Self {
-            health: Bar::attach(
-                canvas,
-                side,
-                HEALTH_TOP,
-                HEALTH_HEIGHT,
-                DEFAULT_MAX_HP,
-                HEALTH,
-            ),
-            energy: Bar::attach(canvas, side, ENERGY_TOP, ENERGY_HEIGHT, MAX_ENERGY, ENERGY),
+            health: Bar::attach(canvas, side, HEALTH_TOP, HEALTH_HEIGHT, HEALTH),
+            energy: Bar::attach(canvas, side, ENERGY_TOP, ENERGY_HEIGHT, ENERGY),
             rounds: std::array::from_fn(|_| {
                 let square = add_rect(canvas, ROUND_EMPTY);
                 side.place(
@@ -128,8 +118,9 @@ impl FighterHud {
     }
 
     fn sync(&mut self, fighter: &FighterState, wins: u8) {
-        self.health.show(fighter.hp);
-        self.energy.show(fighter.energy);
+        let stats = fighter.stats();
+        self.health.show(fighter.hp, stats.max_hp);
+        self.energy.show(fighter.energy, stats.max_energy);
         if self.shown_wins == Some(wins) {
             return;
         }

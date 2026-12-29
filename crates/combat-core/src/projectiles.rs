@@ -2,11 +2,15 @@ use glam::Vec3;
 
 use crate::casting::CastPower;
 use crate::combat::HitstunKind;
+use crate::fighters::{brawler, tactician};
 use crate::input::FighterSlot;
 use crate::moves::MoveId;
 
 /// Fixed capacity of simultaneous in-flight projectiles (zero heap allocation per tick).
 pub const MAX_ACTIVE_PROJECTILES: usize = 4;
+
+/// Forward offset (meters) ahead of the caster where projectiles spawn.
+pub(crate) const PROJECTILE_SPAWN_FORWARD: f32 = 1.1;
 
 /// Ticks before an implanted `EchoSlab` delayed echo detonates.
 pub const ECHO_DETONATION_DELAY_TICKS: u16 = 12;
@@ -55,67 +59,13 @@ pub struct ProjectileSpec {
     pub planted_echo_damage: Option<u16>,
 }
 
-const GRAVITY_PULL: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::GravityPullOrb,
-    speed: 15.5,
-    homing_deg_per_tick: 2.5,
-    radius: 0.62,
-    lifetime_ticks: 72,
-    damage: 75,
-    hitstop_ticks: 8,
-    blockstun_ticks: 11,
-    reaction: ProjectileReaction {
-        kind: HitstunKind::Pulled,
-        stun_ticks: 24,
-        speed_away: -13.5,
-        speed_y: 2.5,
-    },
-    planted_echo_damage: None,
-};
-
-const REPULSOR: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::RepulsorBlast,
-    speed: 25.0,
-    homing_deg_per_tick: 0.0,
-    radius: 0.58,
-    lifetime_ticks: 55,
-    damage: 145,
-    hitstop_ticks: 13,
-    blockstun_ticks: 15,
-    reaction: ProjectileReaction {
-        kind: HitstunKind::HeavyKnockback,
-        stun_ticks: 34,
-        speed_away: 18.5,
-        speed_y: 4.0,
-    },
-    planted_echo_damage: None,
-};
-
-const ECHO_SLAB: ProjectileSpec = ProjectileSpec {
-    move_id: MoveId::EchoSlab,
-    speed: 20.0,
-    homing_deg_per_tick: 0.0,
-    radius: 0.50,
-    lifetime_ticks: 45,
-    damage: 50,
-    hitstop_ticks: 7,
-    blockstun_ticks: 12,
-    reaction: ProjectileReaction {
-        kind: HitstunKind::Light,
-        stun_ticks: 18,
-        speed_away: 1.5,
-        speed_y: 0.0,
-    },
-    planted_echo_damage: Some(ECHO_DAMAGE),
-};
-
 /// Returns the static data of a projectile.
 #[must_use]
 pub const fn projectile_spec(kind: ProjectileKind) -> &'static ProjectileSpec {
     match kind {
-        ProjectileKind::GravityPull => &GRAVITY_PULL,
-        ProjectileKind::Repulsor => &REPULSOR,
-        ProjectileKind::EchoSlab => &ECHO_SLAB,
+        ProjectileKind::GravityPull => &tactician::GRAVITY_PULL_PROJECTILE,
+        ProjectileKind::Repulsor => &tactician::REPULSOR_PROJECTILE,
+        ProjectileKind::EchoSlab => &brawler::ECHO_SLAB_PROJECTILE,
     }
 }
 
@@ -128,6 +78,7 @@ pub struct Projectile {
     pub velocity: Vec3,
     pub radius: f32,
     pub damage: u16,
+    pub planted_echo_damage: Option<u16>,
     pub power: CastPower,
     pub ticks_left: u16,
 }

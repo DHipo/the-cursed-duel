@@ -49,7 +49,7 @@ fn brawler_echo_slab_plants_delayed_echo_that_detonates_after_12_ticks() {
         }
     }
     assert!(detonated);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - (50 + ECHO_DAMAGE));
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp - (50 + ECHO_DAMAGE));
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn brawler_shockwave_slam_armors_through_jab_and_hits_radially() {
     }
     assert!(p1_still_armored);
     assert!(slam_hit);
-    assert!(sim.p1().hp > DEFAULT_MAX_HP - 45);
+    assert!(sim.p1().hp > sim.p1().stats().max_hp - 45);
 }
 
 #[test]
@@ -237,8 +237,8 @@ fn opposing_projectiles_clash_and_annihilate_in_midair() {
     }
     assert!(clashed);
     assert!(sim.projectiles().is_empty());
-    assert_eq!(sim.p1().hp, DEFAULT_MAX_HP);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim.p1().hp, sim.p1().stats().max_hp);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp);
 }
 
 #[test]
@@ -273,30 +273,41 @@ fn rush_cancels_into_instant_technique_on_hit() {
     assert_eq!(current_move(sim.p1()), Some(MoveId::EchoSlab));
 }
 
+fn plain_light_technique(arch: FighterArchetype) -> MoveId {
+    match fighter_spec(arch)
+        .ground_techniques
+        .iter()
+        .find(|r| r.direction.is_none() && r.button == ButtonMask::LIGHT)
+    {
+        Some(route) => route.move_id,
+        None => unreachable!("{arch:?} has no plain Light technique"),
+    }
+}
+
+fn press_technique_route(route: TechniqueRoute) -> PlayerInputFrame {
+    let (forward, strafe) = match route.direction.unwrap_or(RelDir::Neutral) {
+        RelDir::Neutral => (0.0, 0.0),
+        RelDir::Toward => (1.0, 0.0),
+        RelDir::Away => (-1.0, 0.0),
+        RelDir::Left => (0.0, -1.0),
+        RelDir::Right => (0.0, 1.0),
+    };
+    PlayerInputFrame {
+        movement: LockOnMoveInput { forward, strafe },
+        technique_down: true,
+        light_just_pressed: route.button.contains(ButtonMask::LIGHT),
+        heavy_just_pressed: route.button.contains(ButtonMask::HEAVY),
+        heavy_down: route.button.contains(ButtonMask::HEAVY),
+        ..PlayerInputFrame::NEUTRAL
+    }
+}
+
 #[test]
 fn technique_tapped_during_hitstop_still_comes_out() {
     for arch in FighterArchetype::ALL {
-        let cases = [
-            (
-                TechniqueSlot::Primary,
-                PlayerInputFrame {
-                    technique_down: true,
-                    light_just_pressed: true,
-                    ..PlayerInputFrame::NEUTRAL
-                },
-            ),
-            (
-                TechniqueSlot::Secondary,
-                PlayerInputFrame {
-                    technique_down: true,
-                    heavy_just_pressed: true,
-                    ..PlayerInputFrame::NEUTRAL
-                },
-            ),
-        ];
-
-        for (slot, press) in cases {
-            let (expected_move, _) = arch.technique_move(slot);
+        for &route in fighter_spec(arch).ground_techniques {
+            let expected_move = route.move_id;
+            let press = press_technique_route(route);
             let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
             let mut events = Vec::new();
             events.extend(sim.step(p1_only(press)).iter());
@@ -327,12 +338,12 @@ fn technique_tapped_during_hitstop_still_comes_out() {
             });
             assert!(
                 used_expected,
-                "{arch:?} {slot:?}: expected TechniqueUsed({expected_move:?}), current move {:?}, events {events:?}",
+                "{arch:?} {route:?}: expected TechniqueUsed({expected_move:?}), current move {:?}, events {events:?}",
                 current_move(sim.p1())
             );
             assert!(
                 !started_rush2,
-                "{arch:?} {slot:?}: Rush2 started instead of {expected_move:?}"
+                "{arch:?} {route:?}: Rush2 started instead of {expected_move:?}"
             );
         }
     }
@@ -366,7 +377,7 @@ fn plain_press_during_hitstop_still_chains_the_rush() {
 #[test]
 fn technique_modifier_pressed_after_the_button_still_counts() {
     for arch in FighterArchetype::ALL {
-        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let expected_move = plain_light_technique(arch);
         let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
         let hold_tech = p1_only(PlayerInputFrame {
             technique_down: true,
@@ -397,7 +408,7 @@ fn technique_modifier_pressed_after_the_button_still_counts() {
 #[test]
 fn one_buffered_technique_press_is_used_once() {
     for arch in FighterArchetype::ALL {
-        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let expected_move = plain_light_technique(arch);
         let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
         let tap_primary = p1_only(PlayerInputFrame {
             technique_down: true,
@@ -518,7 +529,7 @@ fn technique_press_in_the_air_is_a_normal_air_attack() {
 #[test]
 fn technique_tapped_during_recovery_casts_when_free() {
     for arch in FighterArchetype::ALL {
-        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let expected_move = plain_light_technique(arch);
         let mut sim = ArenaSimulation::default_duel();
         sim.set_archetypes(arch, FighterArchetype::ArcaneZoner);
         // Sidestep into DashRecovery, then tap technique + Light inside COMBO_BUFFER_WINDOW.
