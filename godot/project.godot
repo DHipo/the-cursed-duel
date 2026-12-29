@@ -17,3 +17,4 @@ config/features=PackedStringArray("4.6", "Forward Plus")
 [physics]
 
 common/physics_ticks_per_second=60
+common/physics_interpolation=true
