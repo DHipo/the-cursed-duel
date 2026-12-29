@@ -1,22 +1,15 @@
-use std::fmt::Write as _;
-
 use combat_core::{
-    ActionState, ArenaSimulation, FighterArchetype, FighterState, FrameStateKind, LocomotionState,
-    MAX_ACTIVE_PROJECTILES, MatchSimulation, Projectile, ProjectileKind, SIMULATION_HZ, SimConfig,
-    StepDirection, effect_spec, move_spec,
+    ActionState, ArenaSimulation, FighterState, LocomotionState, MAX_ACTIVE_PROJECTILES,
+    Projectile, ProjectileKind, SimConfig, move_spec,
 };
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::environment::BgMode;
-use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
-    BoxMesh, Camera3D, CanvasLayer, CapsuleMesh, CylinderMesh, DirectionalLight3D, Environment,
-    Material, Mesh, MeshInstance3D, Node, Node3D, ProceduralSkyMaterial, RichTextLabel, Sky,
-    SphereMesh, StandardMaterial3D, TorusMesh, WorldEnvironment,
+    BoxMesh, Camera3D, CapsuleMesh, CylinderMesh, DirectionalLight3D, Environment, Material, Mesh,
+    MeshInstance3D, Node, Node3D, ProceduralSkyMaterial, Sky, SphereMesh, StandardMaterial3D,
+    TorusMesh, WorldEnvironment,
 };
 use godot::prelude::*;
-
-use crate::hud_bars::{HUD_BARS_BOTTOM, HudBars};
-use crate::input_poller::{MatchupPreset, P2ControlMode, boost_key_label};
 
 /// Longest step a node can take in one tick and still be interpolated. The fastest thing in the
 /// arena covers 0.42 m per tick.
@@ -81,15 +74,13 @@ struct ProjectileVisual {
     material: Gd<StandardMaterial3D>,
 }
 
-/// Procedural greybox visual shell + combat oscilloscope HUD driven by `ArenaSimulation`.
+/// Procedural greybox 3D arena shell driven by `ArenaSimulation`.
 pub struct ArenaVisuals {
     p1: FighterVisual,
     p2: FighterVisual,
     projectiles: [ProjectileVisual; MAX_ACTIVE_PROJECTILES],
     camera: Gd<Camera3D>,
     shown_eye: Option<Vector3>,
-    hud_bars: HudBars,
-    lab_label: Gd<RichTextLabel>,
 }
 
 impl ArenaVisuals {
@@ -132,41 +123,16 @@ impl ArenaVisuals {
         camera.set_current(true);
         parent.add_child(&camera.clone().upcast::<Node>());
 
-        let mut canvas = CanvasLayer::new_alloc();
-        let hud_bars = HudBars::build_and_attach(&mut canvas);
-        let mut lab_label = RichTextLabel::new_alloc();
-        lab_label.set_position(Vector2::new(16.0, HUD_BARS_BOTTOM));
-        lab_label.set_size(Vector2::new(1220.0, 340.0));
-        lab_label.set_use_bbcode(true);
-        lab_label.set_autowrap_mode(AutowrapMode::OFF);
-        lab_label.set_fit_content(true);
-        lab_label.set_scroll_active(false);
-        lab_label.add_theme_font_size_override("normal_font_size", 14);
-        lab_label.add_theme_color_override("default_color", Color::from_rgb(0.96, 0.97, 0.99));
-        canvas.add_child(&lab_label.clone().upcast::<Node>());
-        parent.add_child(&canvas.upcast::<Node>());
-
         Self {
             p1,
             p2,
             projectiles,
             camera,
             shown_eye: None,
-            hud_bars,
-            lab_label,
         }
     }
 
-    pub fn sync(
-        &mut self,
-        game: &MatchSimulation,
-        paused: bool,
-        p2_mode: P2ControlMode,
-        matchup: MatchupPreset,
-        last_event: &str,
-    ) {
-        let sim = game.arena();
-        self.hud_bars.sync(game);
+    pub fn sync(&mut self, sim: &ArenaSimulation) {
         sync_fighter(&mut self.p1, sim.p1());
         sync_fighter(&mut self.p2, sim.p2());
 
@@ -185,108 +151,7 @@ impl ArenaVisuals {
             }
             self.shown_eye = Some(eye);
         }
-
-        if self.lab_label.is_visible() {
-            let text = lab_text(sim, paused, p2_mode, matchup, last_event);
-            self.lab_label.set_text(&text);
-        }
     }
-
-    /// Shows or hides the frame-data text without touching the bars.
-    pub fn toggle_lab_text(&mut self) {
-        let visible = self.lab_label.is_visible();
-        self.lab_label.set_visible(!visible);
-    }
-}
-
-fn lab_text(
-    sim: &ArenaSimulation,
-    paused: bool,
-    p2_mode: P2ControlMode,
-    matchup: MatchupPreset,
-    last_event: &str,
-) -> String {
-    let mode_str = if paused {
-        "[color=#ffcf5c]PAUSED (. = step 1f)[/color]"
-    } else {
-        "[color=#7ee787]RUNNING 60 Hz[/color]"
-    };
-    let adv_str = match sim.frame_meter().p1_advantage {
-        Some(v) if v > 0 => format!("[color=#4ade80]+{v}[/color]"),
-        Some(v) if v < 0 => format!("[color=#f87171]{v}[/color]"),
-        Some(_) => "[color=#e5e7eb]0[/color]".to_owned(),
-        None => "[color=#9ca3af]--[/color]".to_owned(),
-    };
-
-    let p1_track = render_frame_track(&sim.frame_meter().p1.ordered());
-    let p2_track = render_frame_track(&sim.frame_meter().p2.ordered());
-    let boost_hints = p1_boost_hints();
-
-    format!(
-        "[b]LAB[/b]\n\
-             Tick: {} | {} | [F2] {} | [F3] [b]{}[/b] | Dist: {:.2}m | P1 Adv: {}\n\
-             Last Event: [color=#fde68a]{}[/color]\n\
-             P1 [{}] HP {:>4}/{} | CE [color=#38bdf8]{:>4}/{}[/color]{} | {:<20} | V-CD: {:>2}f\n\
-             P2 [{}] HP {:>4}/{} | CE [color=#38bdf8]{:>4}/{}[/color]{} | {:<20} | V-CD: {:>2}f\n\
-             \n\
-             FM P1: {}\n\
-             FM P2: {}\n\
-             [color=#facc15]■[/color]Start [color=#ef4444]■[/color]Active [color=#22c55e]■[/color]Cancel [color=#3b82f6]■[/color]Recov [color=#fb923c]■[/color]Cast/Charge [color=#a855f7]■[/color]Block [color=#ec4899]■[/color]Stun [color=#ffffff]■[/color]Hitstop [color=#22d3ee]■[/color]Invuln\n\
-             P1: WASD | Space Jump | Shift Dash | J Light | K Heavy (release at [color=#fb7185]BLACK[/color] = Flash) | L/E Guard/Vanish | Hold C + J/K (or clicks) Technique, then boost: {boost_hints}\n\
-             FLASH: press attack once more right as a normal hit lands\n\
-             P2(Manual): Arrows | Enter Jump | \\/O Dash | 7/N1 L | 8/N2 H | 9/N3 Guard | 0/N4 Technique (boost I>Y / P>U) | Lab: F1 Pause · . Step · F2 P2 · F3 Kits · F4 Restart · F5 Hide text",
-        sim.tick().0,
-        mode_str,
-        p2_mode.label(),
-        matchup.label(),
-        sim.horizontal_distance(),
-        adv_str,
-        last_event,
-        sim.p1().archetype.label(),
-        sim.p1().hp,
-        sim.p1().stats().max_hp,
-        sim.p1().energy,
-        sim.p1().stats().max_energy,
-        format_effects(sim.p1()),
-        format_action(sim.p1()),
-        sim.p1().vanish_cooldown_ticks,
-        sim.p2().archetype.label(),
-        sim.p2().hp,
-        sim.p2().stats().max_hp,
-        sim.p2().energy,
-        sim.p2().stats().max_energy,
-        format_effects(sim.p2()),
-        format_action(sim.p2()),
-        sim.p2().vanish_cooldown_ticks,
-        p1_track,
-        p2_track,
-    )
-}
-
-fn p1_boost_hints() -> String {
-    FighterArchetype::ALL
-        .iter()
-        .map(|&arch| {
-            let [first, second] = arch.boost_sequence();
-            format!(
-                "{} {}>{}",
-                arch.label(),
-                boost_key_label(first),
-                boost_key_label(second)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn format_effects(fighter: &FighterState) -> String {
-    let mut out = String::new();
-    for effect in fighter.effects().iter() {
-        let label = effect_spec(effect.id).label;
-        let secs = f32::from(effect.ticks_left) / f32::from(SIMULATION_HZ);
-        let _ = write!(out, " [color=#fb7185][b][{label} {secs:.1}s][/b][/color]");
-    }
-    out
 }
 
 fn build_arena_geometry(parent: &mut Gd<Node3D>, radius: f32) {
@@ -488,7 +353,6 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             }
             ActionState::Casting { .. } => Color::from_rgb(0.85, 0.80, 0.55),
             ActionState::ChargingHeavy { charge_ticks, .. } => {
-                // Visual cue: capsule snaps black/crimson during exact Just-Frame Critical Flash window!
                 if state.archetype.is_critical_flash_charge(charge_ticks) {
                     Color::from_rgb(0.08, 0.02, 0.05)
                 } else {
@@ -547,98 +411,9 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
     }
 }
 
-fn render_frame_track(cells: &[FrameStateKind]) -> String {
-    let mut out = String::with_capacity(cells.len() * 26);
-    for state in cells {
-        let (hex, ch) = match state {
-            FrameStateKind::Neutral => ("4b5563", "·"),
-            FrameStateKind::Movement => ("38bdf8", "■"),
-            FrameStateKind::Charge => ("fb923c", "■"),
-            FrameStateKind::Startup => ("facc15", "■"),
-            FrameStateKind::Active => ("ef4444", "■"),
-            FrameStateKind::CancelWindow => ("22c55e", "■"),
-            FrameStateKind::Recovery => ("3b82f6", "■"),
-            FrameStateKind::Guard => ("c084fc", "■"),
-            FrameStateKind::Blockstun => ("9333ea", "■"),
-            FrameStateKind::Hitstun => ("ec4899", "■"),
-            FrameStateKind::Invulnerable => ("22d3ee", "■"),
-            FrameStateKind::Hitstop => ("ffffff", "■"),
-        };
-        let _ = write!(out, "[color=#{hex}]{ch}[/color]");
-    }
-    out
-}
-
-fn format_action(fighter: &FighterState) -> String {
-    match fighter.action {
-        ActionState::Locomotion(LocomotionState::GroundedFree) => "Neutral".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Left,
-            ..
-        }) => "Sidestep(L)".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Right,
-            ..
-        }) => "Sidestep(R)".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Back,
-            ..
-        }) => "Backstep".to_owned(),
-        ActionState::Locomotion(LocomotionState::HomingDash { .. }) => "HomingDash".to_owned(),
-        ActionState::Locomotion(LocomotionState::DashRecovery { .. }) => "DashRecov".to_owned(),
-        ActionState::Locomotion(LocomotionState::Airborne { .. }) => "Airborne".to_owned(),
-        ActionState::Casting {
-            move_id,
-            tick,
-            progress,
-        } => {
-            let prompt = fighter
-                .expected_boost()
-                .map_or("", |key| boost_key_label(key));
-            format!(
-                "Cast {} {tick}f {} [b]{prompt}[/b]",
-                move_id.label(),
-                progress.power.label()
-            )
-        }
-        ActionState::ChargingHeavy {
-            move_id,
-            charge_ticks,
-        } => format!("Charge {}({}f)", move_id.label(), charge_ticks),
-        ActionState::Attacking {
-            move_id,
-            tick,
-            critical_flash: true,
-            ..
-        } => format!("FLASH! {} f{}", move_id.label(), tick),
-        ActionState::Attacking { move_id, tick, .. } => format!("{} f{}", move_id.label(), tick),
-        ActionState::Guarding { blockstun_ticks: 0 } => "Guard".to_owned(),
-        ActionState::Guarding { blockstun_ticks } => format!("Blockstun({blockstun_ticks}f)"),
-        ActionState::Vanish { ticks_left } => format!("Vanish({ticks_left}f)"),
-        ActionState::Hitstun { ticks_left, .. } => format!("Hitstun({ticks_left}f)"),
-        ActionState::Knockdown { ticks_left } => format!("Knockdown({ticks_left}f)"),
-        ActionState::KnockedOut => "KO".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn p1_boost_hints_lists_every_fighter_and_its_keys() {
-        let hints = p1_boost_hints();
-        for arch in FighterArchetype::ALL {
-            let [first, second] = arch.boost_sequence();
-            let entry = format!(
-                "{} {}>{}",
-                arch.label(),
-                boost_key_label(first),
-                boost_key_label(second)
-            );
-            assert!(hints.contains(&entry), "missing {entry} in {hints}");
-        }
-    }
 
     #[test]
     fn only_jumps_no_fighter_could_run_count_as_teleports() {
@@ -647,17 +422,5 @@ mod tests {
         assert!(!is_teleport(Some(origin), fastest_step));
         assert!(is_teleport(Some(origin), Vector3::new(0.0, 0.0, 2.7)));
         assert!(is_teleport(None, origin));
-    }
-
-    #[test]
-    fn format_effects_renders_empty_and_active_badges() {
-        let mut fighter = *ArenaSimulation::default_duel().p1();
-        assert!(format_effects(&fighter).is_empty());
-
-        fighter.apply_effect(combat_core::EffectId::Zone);
-        assert_eq!(
-            format_effects(&fighter),
-            " [color=#fb7185][b][ZONE 10.0s][/b][/color]"
-        );
     }
 }

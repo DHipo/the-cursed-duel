@@ -1,0 +1,153 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Theme" path="res://ui/theme.tres" id="1_theme"]
+[ext_resource type="PackedScene" path="res://ui/fighter_panel.tscn" id="2_panel"]
+[ext_resource type="PackedScene" path="res://ui/lab_overlay.tscn" id="3_lab"]
+[ext_resource type="PackedScene" path="res://ui/pause_overlay.tscn" id="4_pause"]
+[ext_resource type="PackedScene" path="res://ui/boost_prompt.tscn" id="5_boost"]
+[ext_resource type="PackedScene" path="res://ui/match_over_overlay.tscn" id="6_match_over"]
+
+[node name="FightHud" type="CanvasLayer"]
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("1_theme")
+
+[node name="TopBar" type="HBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 20.0
+offset_top = 16.0
+offset_right = -20.0
+offset_bottom = 112.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 24
+
+[node name="P1Panel" parent="Root/TopBar" instance=ExtResource("2_panel")]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+
+[node name="ClockPanel" type="PanelContainer" parent="Root/TopBar"]
+custom_minimum_size = Vector2(112, 68)
+layout_mode = 2
+size_flags_vertical = 0
+mouse_filter = 2
+theme_type_variation = &"ClockPanel"
+
+[node name="ClockLabel" type="Label" parent="Root/TopBar/ClockPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ClockLabel"
+text = "99"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="P2Panel" parent="Root/TopBar" instance=ExtResource("2_panel")]
+unique_name_in_owner = true
+layout_direction = 3
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 0
+
+[node name="AnnouncementPanel" type="PanelContainer" parent="Root"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -120.0
+offset_top = 288.0
+offset_right = 120.0
+offset_bottom = 356.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_type_variation = &"AnnouncementPanel"
+
+[node name="AnnouncementLabel" type="Label" parent="Root/AnnouncementPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"AnnouncementLabel"
+text = "RONDA 1"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="P1BoostPrompt" parent="Root" instance=ExtResource("5_boost")]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_top = 0.56
+anchor_right = 0.5
+anchor_bottom = 0.56
+offset_left = -268.0
+offset_top = 0.0
+offset_right = -112.0
+offset_bottom = 64.0
+grow_horizontal = 2
+
+[node name="P2BoostPrompt" parent="Root" instance=ExtResource("5_boost")]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_top = 0.56
+anchor_right = 0.5
+anchor_bottom = 0.56
+offset_left = 112.0
+offset_top = 0.0
+offset_right = 268.0
+offset_bottom = 64.0
+grow_horizontal = 2
+
+[node name="BottomDock" type="VBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -12.0
+offset_right = -20.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="NoticePanel" type="PanelContainer" parent="Root/BottomDock"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_type_variation = &"NoticePanel"
+
+[node name="NoticeLabel" type="Label" parent="Root/BottomDock/NoticePanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"NoticeLabel"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="LabOverlay" parent="Root/BottomDock" instance=ExtResource("3_lab")]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="PauseOverlay" parent="Root" instance=ExtResource("4_pause")]
+unique_name_in_owner = true
+layout_mode = 1
+
+[node name="MatchOverOverlay" parent="Root" instance=ExtResource("6_match_over")]
+unique_name_in_owner = true
+layout_mode = 1

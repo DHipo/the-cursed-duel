@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[node name="BoostPromptSlot" type="CenterContainer"]
+mouse_filter = 2
+
+[node name="BoostPrompt" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_direction = 2
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="BoostKey1" type="PanelContainer" parent="BoostPrompt"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 64)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"BoostKeyWaiting"
+
+[node name="BoostKey1Label" type="Label" parent="BoostPrompt/BoostKey1"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"BoostKeyLabelWaiting"
+text = "Q"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BoostKey2" type="PanelContainer" parent="BoostPrompt"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 64)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"BoostKeyWaiting"
+
+[node name="BoostKey2Label" type="Label" parent="BoostPrompt/BoostKey2"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"BoostKeyLabelWaiting"
+text = "T"
+horizontal_alignment = 1
+vertical_alignment = 1

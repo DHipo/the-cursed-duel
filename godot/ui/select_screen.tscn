@@ -1,0 +1,143 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Theme" path="res://ui/theme.tres" id="1_theme"]
+[ext_resource type="PackedScene" path="res://ui/select_side.tscn" id="2_side"]
+
+[node name="SelectScreen" type="CanvasLayer"]
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("1_theme")
+
+[node name="SelectDim" type="ColorRect" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.03, 0.04, 0.07, 0.72)
+
+[node name="Margin" type="MarginContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 12
+
+[node name="MainVBox" type="VBoxContainer" parent="Root/Margin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="HeaderRow" type="HBoxContainer" parent="Root/Margin/MainVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="SelectTitleLabel" type="Label" parent="Root/Margin/MainVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SelectTitleLabel"
+text = "SELECCIÓN DE PERSONAJES"
+
+[node name="ChoosingStatusLabel" type="Label" parent="Root/Margin/MainVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SelectChoosingLabel"
+text = "J1 elige luchador"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="RosterPanel" type="PanelContainer" parent="Root/Margin/MainVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"SelectRosterPanel"
+
+[node name="RosterGrid" type="GridContainer" parent="Root/Margin/MainVBox/RosterPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 6
+columns = 6
+
+[node name="BodyRow" type="HBoxContainer" parent="Root/Margin/MainVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="P1SelectSide" parent="Root/Margin/MainVBox/BodyRow" instance=ExtResource("2_side")]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="RivalColumn" type="PanelContainer" parent="Root/Margin/MainVBox/BodyRow"]
+custom_minimum_size = Vector2(228, 0)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"SelectRivalPanel"
+
+[node name="RivalVBox" type="VBoxContainer" parent="Root/Margin/MainVBox/BodyRow/RivalColumn"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="RivalHeaderLabel" type="Label" parent="Root/Margin/MainVBox/BodyRow/RivalColumn/RivalVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ControlsSectionHeader"
+text = "RIVAL"
+horizontal_alignment = 1
+
+[node name="RivalMenuList" type="VBoxContainer" parent="Root/Margin/MainVBox/BodyRow/RivalColumn/RivalVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 5
+
+[node name="P2SelectSide" parent="Root/Margin/MainVBox/BodyRow" instance=ExtResource("2_side")]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="WarningSlot" type="CenterContainer" parent="Root/Margin/MainVBox"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="WarningPanel" type="PanelContainer" parent="Root/Margin/MainVBox/WarningSlot"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"WarningPanelFavored"
+
+[node name="WarningLabel" type="Label" parent="Root/Margin/MainVBox/WarningSlot/WarningPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"WarningLabelFavored"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="SelectKeysHintLabel" type="Label" parent="Root/Margin/MainVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SelectHintLabel"
+horizontal_alignment = 1
+clip_text = true
+text_overrun_behavior = 3

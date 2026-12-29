@@ -28,12 +28,16 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
    Deterministic AI that plays through the same inputs as a human. It sees its opponent late and makes mistakes according to its level (24 / 16 / 10 ticks and 35 / 15 / 5 %), with no health or damage bonuses.
 7. **Stage 2+ — Character Select, Start Menu, Art/Audio & Polish** *(next)*
 
-### Controls
+### Starting a match & Controls
+
+The game starts on the **character selection screen**. Pick fighters and rival mode (default: `IA normal`); once both sides are confirmed, the match begins.
+
+- **Character select:** P1 `A`/`D` move cursor, `W`/`S` change rival (`IA fácil`, `IA normal`, `IA difícil`, `Jugador 2`, `Muñeco quieto`, `Muñeco con guardia`), `J`/`Space` confirm, `K`/`Esc` back. In `Jugador 2` mode P2 uses `←`/`→`, `7`/`Num1`/`Enter`/`Num0` to confirm, and `8`/`Num2` to go back. Gamepads use D-pad, `A` (confirm), and `B` (back).
 
 | Actor | Move | Jump | Dash/Step | Light | Heavy (tap / hold) | Guard/Vanish | Technique (hold) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` | `C` / `LT` (+Light / +Heavy) |
-| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` | `0`/`Num4` / `LT` (+Light / +Heavy) |
+| **P2** *(Jugador 2)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` | `0`/`Num4` / `LT` (+Light / +Heavy) |
 
 Boost sequence while casting (the HUD shows the key while its window is open; a wrong or mistimed key locks the current power):
 
@@ -42,7 +46,7 @@ Boost sequence while casting (the HUD shows the key while its window is open; a 
 | **Arcane Tactician** | `Q` → `T` | `I` → `Y` | D-pad up → right |
 | **Vessel Brawler** | `X` → `G` | `P` → `U` | D-pad left → down |
 
-Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` P2 mode (stand → auto-guard → AI easy → normal → hard → manual) · `F3` swap matchup kits · `F4` restart match · `F5` show/hide the lab text.
+Pause, match-over & lab hotkeys: `F1` / `Esc` / gamepad `Start` pause (shows the pause menu and controls when the lab is off; pauses for stepping when the lab is on) · menus (pause & match end): `W`/`S` or `Arrows` / D-pad, `J`/`Enter`/`A` accept, `Esc`/`F1`/`Start` continue · `.` step **1 tick (1/60s)** while paused in the lab · `F2` cycle rival · `F3` return to character selection · `F4` restart match · `F5` show/hide the laboratory (hidden at start).
 
 ## Local Setup
 

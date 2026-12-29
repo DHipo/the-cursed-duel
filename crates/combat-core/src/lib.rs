@@ -14,8 +14,10 @@ mod input;
 mod input_buffer;
 mod locomotion;
 mod match_flow;
+mod matchup;
 mod moves;
 mod projectiles;
+mod selection;
 
 use glam::Vec3;
 
@@ -56,6 +58,7 @@ pub use match_flow::{
     INTRO_TICKS, MatchPhase, MatchSimulation, ROUND_OVER_TICKS, ROUND_TICKS, ROUNDS_TO_WIN,
     RoundEnd, RoundOutcome,
 };
+pub use matchup::{Matchup, MatchupOutlook, matchup};
 pub use moves::{
     CancelCondition, CancelRoute, CancelTarget, CancelTrigger, CancelWindow, GuardBreak,
     HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, HitReaction, MeleeStrike, MoveId, MoveMotion,
@@ -68,6 +71,8 @@ pub use projectiles::{
     MAX_ACTIVE_PROJECTILES, Projectile, ProjectileKind, ProjectilePool, ProjectileReaction,
     ProjectileSpec, projectile_spec,
 };
+
+pub use selection::{FighterSelect, SelectControl, SelectInput};
 
 /// Fixed simulation tick rate (60 Hz). All combat timing is expressed in integer ticks.
 pub const SIMULATION_HZ: u16 = 60;
