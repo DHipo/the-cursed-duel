@@ -21,10 +21,11 @@ pub use ai::{AiBrain, AiLevel};
 pub use archetype::{
     AWAKENED_DURATION_TICKS, BLOCK_ENERGY_GAIN, CRITICAL_FLASH_BASE_WINDOW, CRITICAL_FLASH_DAMAGE,
     CRITICAL_FLASH_ENERGY_REFUND, CRITICAL_FLASH_HITSTOP_TICKS, CRITICAL_FLASH_MAX_WINDOW,
-    CRITICAL_FLASH_WINDOW_STEP, ENERGY_REGEN_AMOUNT, ENERGY_REGEN_INTERVAL_TICKS, FighterArchetype,
-    FighterSpec, MAX_ENERGY, STARTING_ENERGY, TechniqueSlot, TechniqueSpec, VANISH_ENERGY_COST,
-    WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD, critical_flash_window,
-    effective_energy_cost, fighter_spec, scale_energy_gain, timed_flash_damage,
+    CRITICAL_FLASH_WINDOW_STEP, ComboOverride, DEFAULT_AIR_STARTERS, DEFAULT_GROUND_STARTERS,
+    ENERGY_REGEN_AMOUNT, ENERGY_REGEN_INTERVAL_TICKS, FighterArchetype, FighterSpec, MAX_ENERGY,
+    STARTING_ENERGY, TechniqueSlot, TechniqueSpec, VANISH_ENERGY_COST, WALL_SLAM_BONUS_DAMAGE,
+    WALL_SLAM_SPEED_THRESHOLD, critical_flash_window, effective_energy_cost, fighter_spec,
+    scale_energy_gain, timed_flash_damage,
 };
 pub use arena::ArenaSimulation;
 pub use camera::CameraPose;
@@ -49,9 +50,10 @@ pub use match_flow::{
     RoundEnd, RoundOutcome,
 };
 pub use moves::{
-    CancelCondition, CancelRoute, CancelTrigger, DEFAULT_MAX_HP, HEAVY_FULL_CHARGE_TICKS,
-    HEAVY_MAX_HOLD_TICKS, HitReaction, MoveId, MoveSpec, VANISH_COOLDOWN_TICKS,
-    VANISH_DURATION_TICKS, move_spec,
+    CancelCondition, CancelRoute, CancelTarget, CancelTrigger, DEFAULT_MAX_HP, GuardBreak,
+    HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, HitReaction, MeleeStrike, MoveId, MoveMotion,
+    MovePayload, MoveSpec, StarterRoute, VANISH_COOLDOWN_TICKS, VANISH_DURATION_TICKS, move_spec,
+    validate_cancel_routes, validate_starter_routes,
 };
 pub use projectiles::{
     DelayedEcho, ECHO_BLOCKSTUN_TICKS, ECHO_CHIP_DAMAGE, ECHO_DAMAGE, ECHO_DETONATION_DELAY_TICKS,

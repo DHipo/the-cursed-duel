@@ -23,6 +23,7 @@ The workspace enforces a hard boundary between simulation rules and rendering/to
 
 - `arena.rs` only orders the phases of a tick; each phase lives in `arena/` (`actions`, `techniques`, `vanish`, `movement`, `hits`, `projectiles`).
 - Tuning data is static and in one place per thing: `fighter_spec`, `move_spec`, `projectile_spec`.
+- Starters, cancel routes (including technique cancels), and per-fighter `ComboOverride`s are table-driven via `FighterSpec` and `MoveSpec` (`MovePayload`, `MoveMotion`, `GuardBreak`). Route ordering and bounds are enforced by `validate_starter_routes` and `validate_cancel_routes`.
 - **Adding a fighter:** a `FighterArchetype` variant, its `FighterSpec`, and its entry in `FighterArchetype::ALL`. New techniques add a `MoveId` with its `MoveSpec`, plus a `ProjectileKind` with its `ProjectileSpec` if they throw something. The AI reads those tables, so it can already play the new fighter. The `F3` lab matchups are listed in the bridge.
 - `tests/rules/` checks the rules through the public API, `tests/determinism.rs` guards replays, snapshots, port symmetry, and invariants, and `src/<module>/tests.rs` covers what needs private state.
 - `cargo run --release -p combat-core --example bench_sim` measures the cost of a tick. Measure before optimizing.

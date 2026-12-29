@@ -1,5 +1,6 @@
 use crate::casting::{BoostKeys, TickWindow};
-use crate::moves::MoveId;
+use crate::input_buffer::{ButtonMask, RelDir};
+use crate::moves::{CancelRoute, CancelTarget, CancelTrigger, MoveId, StarterRoute, move_spec};
 
 /// Maximum energy reserve per combatant.
 pub const MAX_ENERGY: u16 = 1000;
@@ -69,6 +70,53 @@ pub struct TechniqueSpec {
     pub energy_cost: u16,
 }
 
+/// Replaces the outgoing cancel routes of `from` for a specific fighter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComboOverride {
+    pub from: MoveId,
+    pub routes: &'static [CancelRoute],
+}
+
+/// Default grounded starter routes shared by BT3-style fighters.
+pub const DEFAULT_GROUND_STARTERS: [StarterRoute; 6] = [
+    StarterRoute {
+        trigger: CancelTrigger::Technique(ButtonMask::HEAVY),
+        target: CancelTarget::CastTechnique(TechniqueSlot::Secondary),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::Technique(ButtonMask::LIGHT),
+        target: CancelTarget::CastTechnique(TechniqueSlot::Primary),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::DirButton(RelDir::Toward, ButtonMask::HEAVY),
+        target: CancelTarget::Move(MoveId::LiftStrike),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::DirButton(RelDir::Away, ButtonMask::HEAVY),
+        target: CancelTarget::Move(MoveId::SweepKick),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
+        target: CancelTarget::ChargeableMove(MoveId::HeavySmash),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
+        target: CancelTarget::Move(MoveId::Rush1),
+    },
+];
+
+/// Default airborne starter routes shared by BT3-style fighters.
+pub const DEFAULT_AIR_STARTERS: [StarterRoute; 2] = [
+    StarterRoute {
+        trigger: CancelTrigger::AnyButton(ButtonMask::HEAVY),
+        target: CancelTarget::Move(MoveId::AirSmashDown),
+    },
+    StarterRoute {
+        trigger: CancelTrigger::AnyButton(ButtonMask::LIGHT),
+        target: CancelTarget::Move(MoveId::AirRush1),
+    },
+];
+
 /// Everything that makes one fighter different from another. To add a fighter: a new variant,
 /// one of these, and its entry in [`FighterArchetype::ALL`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,10 +132,27 @@ pub struct FighterSpec {
     pub boost_sequence: [BoostKeys; 2],
     pub primary: TechniqueSpec,
     pub secondary: TechniqueSpec,
+    /// Grounded command starters evaluated in specificity order.
+    pub ground_starters: &'static [StarterRoute],
+    /// Airborne command starters evaluated in specificity order.
+    pub air_starters: &'static [StarterRoute],
+    /// Per-fighter cancel-tree overrides replacing `move_spec(from).cancel_routes`.
+    pub combo_overrides: &'static [ComboOverride],
     /// How often an AI playing this fighter casts when a technique is available.
     pub technique_bias_percent: u32,
     /// How often an AI playing this fighter backs off instead of attacking at close range.
     pub retreat_percent: u32,
+}
+
+impl FighterSpec {
+    /// Returns the outgoing cancel routes for `move_id`, applying any fighter-specific override.
+    #[must_use]
+    pub fn cancel_routes(&self, move_id: MoveId) -> &'static [CancelRoute] {
+        self.combo_overrides
+            .iter()
+            .find(|entry| entry.from == move_id)
+            .map_or_else(|| move_spec(move_id).cancel_routes, |entry| entry.routes)
+    }
 }
 
 const VESSEL_BRAWLER: FighterSpec = FighterSpec {
@@ -104,6 +169,9 @@ const VESSEL_BRAWLER: FighterSpec = FighterSpec {
         move_id: MoveId::ShockwaveSlam,
         energy_cost: 280,
     },
+    ground_starters: &DEFAULT_GROUND_STARTERS,
+    air_starters: &DEFAULT_AIR_STARTERS,
+    combo_overrides: &[],
     technique_bias_percent: 25,
     retreat_percent: 5,
 };
@@ -122,6 +190,9 @@ const ARCANE_ZONER: FighterSpec = FighterSpec {
         move_id: MoveId::RepulsorBlast,
         energy_cost: 280,
     },
+    ground_starters: &DEFAULT_GROUND_STARTERS,
+    air_starters: &DEFAULT_AIR_STARTERS,
+    combo_overrides: &[],
     technique_bias_percent: 60,
     retreat_percent: 20,
 };

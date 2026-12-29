@@ -10,7 +10,9 @@ use crate::input::{FighterSlot, LockOnMoveInput, PlayerInputFrame};
 use crate::input_buffer::{ButtonMask, RelDir};
 use crate::locomotion::{FighterState, LocomotionState};
 use crate::match_flow::{MatchPhase, MatchSimulation};
-use crate::moves::{CancelRoute, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, MoveId, move_spec};
+use crate::moves::{
+    CancelRoute, CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, MoveId, move_spec,
+};
 
 /// Ticks of remembered observations; must exceed the slowest reaction.
 const HISTORY_LEN: usize = 32;
@@ -86,7 +88,7 @@ impl Observation {
         let opponent_attacking = match opponent.action {
             ActionState::Attacking { move_id, tick, .. } => {
                 let spec = move_spec(move_id);
-                spec.hitbox_radius > 0.0 && !spec.is_recovery(tick)
+                spec.melee().is_some() && !spec.is_recovery(tick)
             }
             _ => false,
         };
@@ -96,7 +98,7 @@ impl Observation {
             opponent_casting: match opponent.action {
                 ActionState::Casting { .. } => true,
                 ActionState::Attacking { move_id, .. } => {
-                    move_spec(move_id).spawns_projectile.is_some()
+                    move_spec(move_id).spawns_projectile().is_some()
                 }
                 _ => false,
             },
@@ -367,10 +369,11 @@ impl AiBrain {
         let usable = |slot: TechniqueSlot| {
             let (move_id, base_cost) = own.archetype.technique_move(slot);
             let spec = move_spec(move_id);
-            let in_range = if spec.spawns_projectile.is_some() {
-                distance >= PROJECTILE_MIN_DISTANCE
-            } else {
-                seen.opponent_down && distance <= spec.hitbox_forward + spec.hitbox_radius
+            let in_range = match spec.melee() {
+                None => distance >= PROJECTILE_MIN_DISTANCE,
+                Some(strike) => {
+                    seen.opponent_down && distance <= strike.hitbox_forward + strike.hitbox_radius
+                }
             };
             in_range && own.energy >= effective_energy_cost(base_cost, own.awakened_ticks > 0)
         };
@@ -462,46 +465,55 @@ impl AiBrain {
         tick: u16,
         contact: AttackContact,
     ) -> Option<PlayerInputFrame> {
-        let open = |route: &&CancelRoute| route.is_open(tick, contact);
-        let routes = move_spec(plan.move_id).cancel_routes;
-        let count = routes.iter().filter(open).count();
+        let routes = fighter_spec(own.archetype).cancel_routes(plan.move_id);
+        let normal_open =
+            |route: &&CancelRoute| route.is_open(tick, contact) && !route.target.is_technique();
+        let count = routes.iter().filter(normal_open).count();
         if count == 0 {
             return None;
         }
 
         if self.blocked_in_a_row >= BLOCKS_BEFORE_GUARD_BREAK
-            && routes.iter().filter(open).any(|r| r.chargeable_heavy)
+            && routes
+                .iter()
+                .filter(normal_open)
+                .any(|r| matches!(r.target, CancelTarget::ChargeableMove(_)))
         {
             return Some(self.start_charge(own.archetype));
         }
-        if plan.technique_cancel && plan.move_id.cancels_into_technique() {
-            let slot = if self.rng.percent(50) {
-                TechniqueSlot::Primary
-            } else {
-                TechniqueSlot::Secondary
+        if plan.technique_cancel {
+            let tech_open = |route: &&CancelRoute| {
+                route.is_open(tick, contact)
+                    && match route.target {
+                        CancelTarget::CastTechnique(slot)
+                        | CancelTarget::InstantTechnique(slot) => {
+                            let (_, base_cost) = own.archetype.technique_move(slot);
+                            own.energy >= effective_energy_cost(base_cost, own.awakened_ticks > 0)
+                        }
+                        CancelTarget::Move(_) | CancelTarget::ChargeableMove(_) => false,
+                    }
             };
-            let (_, base_cost) = own.archetype.technique_move(slot);
-            if own.energy >= effective_energy_cost(base_cost, own.awakened_ticks > 0) {
-                return Some(press_technique(slot));
+            let tech_count = routes.iter().filter(tech_open).count();
+            if tech_count > 0 {
+                let index = usize::from(self.rng.next_u16()) % tech_count;
+                let route = routes.iter().filter(tech_open).nth(index)?;
+                return Some(press_trigger(route.trigger));
             }
         }
 
         let light = routes
             .iter()
-            .filter(open)
+            .filter(normal_open)
             .find(|r| r.trigger == CancelTrigger::AnyButton(ButtonMask::LIGHT));
         let route = match light {
             Some(route) if self.rng.percent(RUSH_CONTINUE_PERCENT) => route,
             _ => {
                 let index = usize::from(self.rng.next_u16()) % count;
-                routes.iter().filter(open).nth(index)?
+                routes.iter().filter(normal_open).nth(index)?
             }
         };
         self.charge_goal = 0;
-        Some(match route.trigger {
-            CancelTrigger::AnyButton(button) => press(button, RelDir::Neutral),
-            CancelTrigger::DirButton(dir, button) => press(button, dir),
-        })
+        Some(press_trigger(route.trigger))
     }
 
     /// Own cast is felt, not seen, so there is no reaction delay: only the execution can fail.
@@ -512,7 +524,7 @@ impl AiBrain {
         power: CastPower,
     ) -> PlayerInputFrame {
         // Projectiles want distance; melee techniques have to stay on top of the opponent.
-        let throws = move_spec(move_id).spawns_projectile.is_some();
+        let throws = move_spec(move_id).spawns_projectile().is_some();
         let mut input = walk(if throws { -1.0 } else { 1.0 }, 0.0);
         if let Some(key) = own.expected_boost()
             && self.boost_stage_played != Some(power)
@@ -598,6 +610,17 @@ fn press(button: ButtonMask, dir: RelDir) -> PlayerInputFrame {
         dash_just_pressed: button.contains(ButtonMask::DASH),
         jump_just_pressed: button.contains(ButtonMask::JUMP),
         ..walk(forward, strafe)
+    }
+}
+
+fn press_trigger(trigger: CancelTrigger) -> PlayerInputFrame {
+    match trigger {
+        CancelTrigger::Technique(button) => PlayerInputFrame {
+            technique_down: true,
+            ..press(button, RelDir::Neutral)
+        },
+        CancelTrigger::DirButton(dir, button) => press(button, dir),
+        CancelTrigger::AnyButton(button) => press(button, RelDir::Neutral),
     }
 }
 

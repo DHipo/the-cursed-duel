@@ -485,7 +485,7 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             } => {
                 if critical_flash {
                     Color::from_rgb(0.10, 0.01, 0.04)
-                } else if state.action.has_open_cancel_window() {
+                } else if state.has_open_cancel_window() {
                     Color::from_rgb(0.15, 0.92, 0.42)
                 } else {
                     let spec = move_spec(move_id);

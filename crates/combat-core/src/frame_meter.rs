@@ -35,7 +35,7 @@ impl FrameStateKind {
             ActionState::Locomotion(_) => Self::Movement,
             ActionState::Casting { .. } | ActionState::ChargingHeavy { .. } => Self::Charge,
             ActionState::Attacking { move_id, tick, .. } => {
-                if fighter.action.has_open_cancel_window() {
+                if fighter.has_open_cancel_window() {
                     Self::CancelWindow
                 } else {
                     let spec = move_spec(move_id);
