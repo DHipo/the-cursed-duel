@@ -10,9 +10,7 @@ use crate::combat::{ActionState, CombatEvent, CombatEvents, HitstunKind};
 use crate::config::FighterPhysicsConfig;
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, LocomotionState, resolve_lock_on_xz};
-use crate::moves::{MoveId, move_spec};
-
-const AIR_PURSUIT_STOP_DISTANCE: f32 = 1.25;
+use crate::moves::{MoveMotion, move_spec};
 
 pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, opponent_pos: Vec3) {
     let ActionState::Attacking { move_id, tick, .. } = fighter.action else {
@@ -20,47 +18,64 @@ pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, oppone
     };
     let spec = move_spec(move_id);
 
-    if move_id == MoveId::AirPursuit {
-        let delta = opponent_pos - fighter.position;
-        let dist = delta.length();
-        fighter.facing = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
-        if dist > AIR_PURSUIT_STOP_DISTANCE {
-            let step = (spec.step_in_speed * DT_SECONDS).min(dist - AIR_PURSUIT_STOP_DISTANCE);
-            let dir = delta / dist;
-            fighter.position += dir * step;
-            fighter.velocity = dir * (step / DT_SECONDS);
-        } else {
+    match spec.motion {
+        MoveMotion::Pursuit3D {
+            speed,
+            stop_distance,
+        } => {
+            let delta = opponent_pos - fighter.position;
+            let dist = delta.length();
+            fighter.facing = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
+            if dist > stop_distance {
+                let step = (speed * DT_SECONDS).min(dist - stop_distance);
+                let dir = delta / dist;
+                fighter.position += dir * step;
+                fighter.velocity = dir * (step / DT_SECONDS);
+            } else {
+                fighter.velocity = Vec3::ZERO;
+            }
+        }
+        MoveMotion::StartupStep {
+            speed,
+            stop_distance,
+        } => {
+            if spec.is_startup(tick) {
+                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+                let step = speed * DT_SECONDS;
+                let dist_xz = Vec2::new(
+                    opponent_pos.x - fighter.position.x,
+                    opponent_pos.z - fighter.position.z,
+                )
+                .length();
+                if dist_xz > stop_distance {
+                    let clamped_step = step.min(dist_xz - stop_distance);
+                    fighter.position.x += fighter.facing.x * clamped_step;
+                    fighter.position.z += fighter.facing.y * clamped_step;
+                    fighter.velocity = Vec3::new(
+                        fighter.facing.x * (clamped_step / DT_SECONDS),
+                        0.0,
+                        fighter.facing.y * (clamped_step / DT_SECONDS),
+                    );
+                } else {
+                    fighter.velocity = Vec3::ZERO;
+                }
+            } else {
+                fighter.velocity = Vec3::ZERO;
+            }
+        }
+        MoveMotion::Stationary => {
+            if spec.is_startup(tick) {
+                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+            }
             fighter.velocity = Vec3::ZERO;
         }
-        return;
     }
+}
 
-    if spec.is_startup(tick) {
-        let desired_fwd = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
-        let max_rad = spec.startup_homing_deg_per_tick.to_radians();
-        fighter.facing = rotate_toward_2d(fighter.facing, desired_fwd, max_rad);
-
-        let step = spec.step_in_speed * DT_SECONDS;
-        let dist_xz = Vec2::new(
-            opponent_pos.x - fighter.position.x,
-            opponent_pos.z - fighter.position.z,
-        )
-        .length();
-        if step > 0.0 && dist_xz > 1.05 {
-            let clamped_step = step.min(dist_xz - 1.05);
-            fighter.position.x += fighter.facing.x * clamped_step;
-            fighter.position.z += fighter.facing.y * clamped_step;
-            fighter.velocity = Vec3::new(
-                fighter.facing.x * (clamped_step / DT_SECONDS),
-                0.0,
-                fighter.facing.y * (clamped_step / DT_SECONDS),
-            );
-        } else {
-            fighter.velocity = Vec3::ZERO;
-        }
-    } else {
-        fighter.velocity = Vec3::ZERO;
-    }
+fn rotate_startup_facing(fighter: &mut FighterState, opponent_pos: Vec3, max_deg_per_tick: f32) {
+    let desired_fwd = resolve_lock_on_xz(fighter.position, opponent_pos, fighter.facing);
+    let max_rad = max_deg_per_tick.to_radians();
+    fighter.facing = rotate_toward_2d(fighter.facing, desired_fwd, max_rad);
 }
 
 pub(super) fn rotate_toward_2d(current: Vec2, desired: Vec2, max_angle_rad: f32) -> Vec2 {

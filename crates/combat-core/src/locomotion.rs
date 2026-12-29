@@ -98,19 +98,38 @@ impl FighterState {
             return None;
         };
         let spec = move_spec(move_id);
-        if !spec.is_active(tick) || spec.hitbox_radius <= 0.0 {
+        if !spec.is_active(tick) {
             return None;
         }
+        let strike = spec.melee()?;
         let fwd = self.facing.normalize_or(DEFAULT_FALLBACK_FORWARD);
         let center = Vec3::new(
-            self.position.x + fwd.x * spec.hitbox_forward,
-            self.position.y + spec.hitbox_height,
-            self.position.z + fwd.y * spec.hitbox_forward,
+            self.position.x + fwd.x * strike.hitbox_forward,
+            self.position.y + strike.hitbox_height,
+            self.position.z + fwd.y * strike.hitbox_forward,
         );
         Some(ActiveHitbox {
             center,
-            radius: spec.hitbox_radius * power.radius_scale(),
+            radius: strike.hitbox_radius * power.radius_scale(),
         })
+    }
+
+    /// Returns `true` when at least one cancel route for this fighter's active move is open.
+    #[must_use]
+    pub fn has_open_cancel_window(&self) -> bool {
+        let ActionState::Attacking {
+            move_id,
+            tick,
+            contact,
+            ..
+        } = self.action
+        else {
+            return false;
+        };
+        fighter_spec(self.archetype)
+            .cancel_routes(move_id)
+            .iter()
+            .any(|route| route.is_open(tick, contact))
     }
 
     /// Boost key the current cast will accept on the next tick, if any.

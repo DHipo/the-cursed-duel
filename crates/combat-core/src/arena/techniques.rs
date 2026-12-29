@@ -6,7 +6,6 @@ use crate::archetype::{TechniqueSlot, effective_energy_cost};
 use crate::combat::{CombatEvent, CombatEvents};
 use crate::config::FighterPhysicsConfig;
 use crate::input::{FighterSlot, LockOnMoveInput, PlayerInputFrame};
-use crate::input_buffer::{ButtonMask, COMBO_BUFFER_WINDOW};
 use crate::locomotion::{FighterState, LocomotionState, advance_locomotion_state};
 use crate::moves::MoveId;
 
@@ -35,34 +34,13 @@ pub(super) fn walk_while_casting(
     );
 }
 
-/// Consumes a buffered `Technique + Light/Heavy` press and its energy cost.
-pub(super) fn try_pay_for_technique(
+/// Pays the energy cost for `tech_slot` and returns its move ID on success.
+pub(super) fn pay_for_technique_slot(
     slot: FighterSlot,
     fighter: &mut FighterState,
-    input: PlayerInputFrame,
-    current_tick: u32,
+    tech_slot: TechniqueSlot,
     events: &mut CombatEvents,
 ) -> Option<MoveId> {
-    if !input.technique_down {
-        return None;
-    }
-
-    let tech_slot = if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::HEAVY, None)
-        .is_some()
-    {
-        TechniqueSlot::Secondary
-    } else if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::LIGHT, None)
-        .is_some()
-    {
-        TechniqueSlot::Primary
-    } else {
-        return None;
-    };
-
     let (move_id, base_cost) = fighter.archetype.technique_move(tech_slot);
     let cost = effective_energy_cost(base_cost, fighter.awakened_ticks > 0);
     if fighter.energy < cost {

@@ -17,7 +17,7 @@ use crate::combat::{
 use crate::config::{FighterPhysicsConfig, SimConfig};
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
-use crate::moves::{HitReaction, MoveId, move_spec};
+use crate::moves::{GuardBreak, HitReaction, move_spec};
 
 const CLASH_HITSTOP_TICKS: u16 = 12;
 const CLASH_PUSHBACK_METERS: f32 = 0.45;
@@ -142,11 +142,18 @@ fn apply_single_attack(
     }
 
     let spec = move_spec(move_id);
-    let breaks_guard = charged && move_id == MoveId::HeavySmash;
+    let Some(strike) = spec.melee() else {
+        return;
+    };
+    let breaks_guard = match strike.guard_break {
+        GuardBreak::Never => false,
+        GuardBreak::WhenCharged => charged,
+        GuardBreak::Always => true,
+    };
     let normal_damage = if charged {
-        spec.charged_damage
+        strike.charged_damage
     } else {
-        power.scale_damage(spec.base_damage)
+        power.scale_damage(strike.base_damage)
     };
     let damage = if charged_flash {
         CRITICAL_FLASH_DAMAGE
@@ -183,9 +190,9 @@ fn apply_single_attack(
     let hitstop = if critical_flash {
         CRITICAL_FLASH_HITSTOP_TICKS
     } else if charged {
-        spec.charged_hitstop_ticks
+        strike.charged_hitstop_ticks
     } else {
-        spec.hitstop_ticks
+        strike.hitstop_ticks
     };
 
     // 3. Front Guard check (charged HeavySmash / Critical Flash breaks guard; back hits bypass).
@@ -195,11 +202,11 @@ fn apply_single_attack(
     if is_guarding && is_front && !breaks_guard {
         mark_attack_contact(attacker, AttackContact::Blocked);
         defender.action = ActionState::Guarding {
-            blockstun_ticks: spec.blockstun_ticks,
+            blockstun_ticks: strike.blockstun_ticks,
         };
         // A blocked hit never flashes, so it keeps the move's ordinary hitstop.
-        attacker.hitstop_ticks = spec.hitstop_ticks;
-        defender.hitstop_ticks = spec.hitstop_ticks;
+        attacker.hitstop_ticks = strike.hitstop_ticks;
+        defender.hitstop_ticks = strike.hitstop_ticks;
         gain_energy(defender, BLOCK_ENERGY_GAIN);
         events.push(CombatEvent::AttackBlocked {
             attacker: attacker_slot,
@@ -215,7 +222,7 @@ fn apply_single_attack(
     attacker.hitstop_ticks = hitstop;
     defender.hitstop_ticks = hitstop;
 
-    gain_energy(attacker, spec.energy_gain_on_hit);
+    gain_energy(attacker, strike.energy_gain_on_hit);
 
     if critical_flash {
         attacker.awakened_ticks = AWAKENED_DURATION_TICKS;
@@ -227,7 +234,7 @@ fn apply_single_attack(
     }
 
     let push_dir = resolve_lock_on_xz(attacker.position, defender.position, attacker.facing);
-    defender.action = match spec.reaction {
+    defender.action = match strike.reaction {
         HitReaction::LightFlinch {
             stun_ticks,
             pushback_speed,

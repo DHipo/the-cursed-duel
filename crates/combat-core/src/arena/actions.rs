@@ -4,20 +4,22 @@ use glam::{Vec2, Vec3};
 
 use super::movement::step_combat_motion_if_attacking;
 use super::projectiles::spawn_projectile;
-use super::techniques::{try_pay_for_technique, walk_while_casting};
+use super::techniques::{pay_for_technique_slot, walk_while_casting};
 use crate::DT_SECONDS;
+use crate::archetype::fighter_spec;
 use crate::casting::{CAST_TICKS, CastPower, CastProgress};
 use crate::combat::{
     ActionState, AttackContact, CombatEvent, CombatEvents, FlashTiming, HitstunKind,
 };
 use crate::config::FighterPhysicsConfig;
 use crate::input::{FighterSlot, PlayerInputFrame};
-use crate::input_buffer::{ButtonMask, COMBO_BUFFER_WINDOW, RelDir};
+use crate::input_buffer::{ButtonMask, COMBO_BUFFER_WINDOW};
 use crate::locomotion::{
     FighterState, LocomotionState, advance_locomotion_state, resolve_lock_on_xz,
 };
 use crate::moves::{
-    CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, MoveId, move_spec,
+    CancelTarget, CancelTrigger, HEAVY_FULL_CHARGE_TICKS, HEAVY_MAX_HOLD_TICKS, MoveId,
+    StarterRoute, move_spec,
 };
 use crate::projectiles::ProjectilePool;
 
@@ -37,17 +39,14 @@ pub(super) fn advance_fighter_tick(
 ) {
     match fighter.action {
         ActionState::Locomotion(LocomotionState::GroundedFree) => {
-            if let Some(move_id) = try_pay_for_technique(slot, fighter, input, current_tick, events)
-            {
-                fighter.velocity = Vec3::ZERO;
-                fighter.action = ActionState::Casting {
-                    move_id,
-                    tick: 1,
-                    progress: CastProgress::default(),
-                };
-            } else if let Some(action) =
-                try_start_grounded_combat_action(slot, fighter, input, current_tick, events)
-            {
+            if let Some(action) = try_eval_starters(
+                slot,
+                fighter,
+                fighter_spec(fighter.archetype).ground_starters,
+                input,
+                current_tick,
+                events,
+            ) {
                 fighter.action = action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
             } else if input.guard_down {
@@ -96,7 +95,14 @@ pub(super) fn advance_fighter_tick(
             velocity_xz,
             velocity_y,
         }) => {
-            if let Some(action) = try_start_air_attack(slot, fighter, current_tick, events) {
+            if let Some(action) = try_eval_starters(
+                slot,
+                fighter,
+                fighter_spec(fighter.archetype).air_starters,
+                input,
+                current_tick,
+                events,
+            ) {
                 fighter.action = action;
                 step_combat_motion_if_attacking(fighter, opponent_pos);
             } else {
@@ -210,7 +216,7 @@ pub(super) fn advance_fighter_tick(
                 };
                 step_combat_motion_if_attacking(fighter, opponent_pos);
                 if next_tick == spec.startup_ticks.saturating_add(1)
-                    && let Some(kind) = spec.spawns_projectile
+                    && let Some(kind) = spec.spawns_projectile()
                 {
                     spawn_projectile(slot, fighter, opponent_pos, kind, power, projectiles);
                 }
@@ -309,109 +315,93 @@ pub(super) fn advance_fighter_tick(
     }
 }
 
-fn try_start_grounded_combat_action(
+fn match_trigger(
+    trigger: CancelTrigger,
+    fighter: &mut FighterState,
+    input: PlayerInputFrame,
+    current_tick: u32,
+) -> bool {
+    match trigger {
+        CancelTrigger::Technique(btn) => {
+            input.technique_down
+                && fighter
+                    .input_buffer
+                    .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, None)
+                    .is_some()
+        }
+        CancelTrigger::DirButton(dir, btn) => fighter
+            .input_buffer
+            .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, Some(dir))
+            .is_some(),
+        CancelTrigger::AnyButton(btn) => fighter
+            .input_buffer
+            .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, None)
+            .is_some(),
+    }
+}
+
+fn apply_cancel_target(
     slot: FighterSlot,
     fighter: &mut FighterState,
+    target: CancelTarget,
+    input: PlayerInputFrame,
+    events: &mut CombatEvents,
+) -> Option<ActionState> {
+    match target {
+        CancelTarget::Move(move_id) => {
+            events.push(CombatEvent::MoveStarted {
+                attacker: slot,
+                move_id,
+                charged: false,
+            });
+            Some(ActionState::attack(move_id))
+        }
+        CancelTarget::ChargeableMove(move_id) => {
+            if input.heavy_down {
+                return Some(ActionState::ChargingHeavy {
+                    move_id,
+                    charge_ticks: 1,
+                });
+            }
+            events.push(CombatEvent::MoveStarted {
+                attacker: slot,
+                move_id,
+                charged: false,
+            });
+            Some(ActionState::attack(move_id))
+        }
+        CancelTarget::CastTechnique(tech_slot) => {
+            let move_id = pay_for_technique_slot(slot, fighter, tech_slot, events)?;
+            fighter.velocity = Vec3::ZERO;
+            Some(ActionState::Casting {
+                move_id,
+                tick: 1,
+                progress: CastProgress::default(),
+            })
+        }
+        CancelTarget::InstantTechnique(tech_slot) => {
+            pay_for_technique_slot(slot, fighter, tech_slot, events).map(ActionState::attack)
+        }
+    }
+}
+
+fn try_eval_starters(
+    slot: FighterSlot,
+    fighter: &mut FighterState,
+    starters: &[StarterRoute],
     input: PlayerInputFrame,
     current_tick: u32,
     events: &mut CombatEvents,
 ) -> Option<ActionState> {
-    if fighter
-        .input_buffer
-        .consume_press(
-            current_tick,
-            COMBO_BUFFER_WINDOW,
-            ButtonMask::HEAVY,
-            Some(RelDir::Toward),
-        )
-        .is_some()
-    {
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::LiftStrike,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::LiftStrike));
-    }
-    if fighter
-        .input_buffer
-        .consume_press(
-            current_tick,
-            COMBO_BUFFER_WINDOW,
-            ButtonMask::HEAVY,
-            Some(RelDir::Away),
-        )
-        .is_some()
-    {
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::SweepKick,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::SweepKick));
-    }
-    if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::HEAVY, None)
-        .is_some()
-    {
-        if input.heavy_down {
-            return Some(ActionState::ChargingHeavy {
-                move_id: MoveId::HeavySmash,
-                charge_ticks: 1,
-            });
+    for tier in [2_u8, 1, 0] {
+        for route in starters {
+            if route.trigger.specificity() != tier {
+                continue;
+            }
+            if match_trigger(route.trigger, fighter, input, current_tick) {
+                return apply_cancel_target(slot, fighter, route.target, input, events);
+            }
         }
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::HeavySmash,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::HeavySmash));
-    }
-    if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::LIGHT, None)
-        .is_some()
-    {
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::Rush1,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::Rush1));
-    }
-    None
-}
-
-fn try_start_air_attack(
-    slot: FighterSlot,
-    fighter: &mut FighterState,
-    current_tick: u32,
-    events: &mut CombatEvents,
-) -> Option<ActionState> {
-    if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::HEAVY, None)
-        .is_some()
-    {
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::AirSmashDown,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::AirSmashDown));
-    }
-    if fighter
-        .input_buffer
-        .consume_press(current_tick, COMBO_BUFFER_WINDOW, ButtonMask::LIGHT, None)
-        .is_some()
-    {
-        events.push(CombatEvent::MoveStarted {
-            attacker: slot,
-            move_id: MoveId::AirRush1,
-            charged: false,
-        });
-        return Some(ActionState::attack(MoveId::AirRush1));
     }
     None
 }
@@ -427,52 +417,15 @@ fn try_eval_cancel_routes(
     current_tick: u32,
     events: &mut CombatEvents,
 ) -> Option<ActionState> {
-    let spec = move_spec(move_id);
-
-    // Rush strings cancel into techniques on hit/block. The cancel skips the cast, so it keeps
-    // combos tight but can never be boosted.
-    if input.technique_down
-        && move_id.cancels_into_technique()
-        && matches!(
-            contact,
-            AttackContact::HitConfirmed | AttackContact::Blocked
-        )
-        && tick >= spec.startup_ticks.saturating_add(1)
-        && tick <= spec.total_ticks().saturating_sub(3)
-        && let Some(tech) = try_pay_for_technique(slot, fighter, input, current_tick, events)
-    {
-        return Some(ActionState::attack(tech));
-    }
-
-    for route in spec.cancel_routes {
-        if !route.is_open(tick, contact) {
-            continue;
-        }
-
-        let matched = match route.trigger {
-            CancelTrigger::DirButton(dir, btn) => fighter
-                .input_buffer
-                .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, Some(dir))
-                .is_some(),
-            CancelTrigger::AnyButton(btn) => fighter
-                .input_buffer
-                .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, None)
-                .is_some(),
-        };
-
-        if matched {
-            if route.chargeable_heavy && input.heavy_down {
-                return Some(ActionState::ChargingHeavy {
-                    move_id: route.target,
-                    charge_ticks: 1,
-                });
+    let routes = fighter_spec(fighter.archetype).cancel_routes(move_id);
+    for tier in [2_u8, 1, 0] {
+        for route in routes {
+            if route.trigger.specificity() != tier || !route.is_open(tick, contact) {
+                continue;
             }
-            events.push(CombatEvent::MoveStarted {
-                attacker: slot,
-                move_id: route.target,
-                charged: false,
-            });
-            return Some(ActionState::attack(route.target));
+            if match_trigger(route.trigger, fighter, input, current_tick) {
+                return apply_cancel_target(slot, fighter, route.target, input, events);
+            }
         }
     }
     None
