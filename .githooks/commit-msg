@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+commit_msg_file="$1"
+first_line="$(head -n 1 "$commit_msg_file" | tr -d '\r')"
+
+# Allow standard Git merge and revert commits
+case "$first_line" in
+    "Merge "*|"Revert \""*)
+        exit 0
+        ;;
+esac
+
+pattern='^(feat|fix|refactor|perf|test|docs|chore|build|ci|style|revert)(\([a-z0-9._/-]+\))?!?: .{3,100}$'
+
+if ! printf '%s\n' "$first_line" | grep -Eq "$pattern"; then
+    cat >&2 <<'EOF'
+ERROR: Commit message does not follow Conventional Commits.
+
+Expected format:
+  <type>(<optional-scope>): <short description (3-100 chars)>
+
+Allowed types:
+  feat, fix, refactor, perf, test, docs, chore, build, ci, style, revert
+
+Examples:
+  feat(combat-core): add fixed tick counter
+  fix(godot-bridge): guard null arena root node
+  chore: update rust toolchain version
+EOF
+    exit 1
+fi

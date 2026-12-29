@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Godot 4
+godot/.godot/
+godot/.import/
+godot/build/
+/build/
+/dist/
+
+# Heavy raw authoring files (keep outside Git)
+*.blend
+*.blend1
+*.psd
+*.xcf
+*.kra
+
+# Secrets, OS, and editor noise
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.swp

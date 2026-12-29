@@ -1,0 +1,156 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-gdext:
+    name: Build GDExtension (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_file: libgodot_bridge.so
+          - name: windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_file: godot_bridge.dll
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98"
+          targets: ${{ matrix.target }}
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: gdext-${{ matrix.target }}
+
+      - name: Build godot-bridge (release)
+        run: cargo build --release -p godot-bridge --target ${{ matrix.target }}
+
+      - name: Upload compiled GDExtension library
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdext-${{ matrix.name }}
+          path: target/${{ matrix.target }}/release/${{ matrix.artifact_file }}
+          if-no-files-found: error
+
+  export-and-publish:
+    name: Export and Publish
+    needs: build-gdext
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.6-stable"
+      GODOT_TEMPLATE_DIR: "4.6.stable"
+    steps:
+      - name: Checkout repository with LFS assets
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Download Linux GDExtension library
+        uses: actions/download-artifact@v4
+        with:
+          name: gdext-linux
+          path: target/release
+
+      - name: Download Windows GDExtension library
+        uses: actions/download-artifact@v4
+        with:
+          name: gdext-windows
+          path: target/release
+
+      - name: Cache Godot editor and export templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot editor and export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/godot" "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+
+          curl -fSL --retry 3 \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" \
+            -o "${RUNNER_TEMP}/godot-editor.zip"
+          unzip -q "${RUNNER_TEMP}/godot-editor.zip" -d "${RUNNER_TEMP}/godot"
+          mv "${RUNNER_TEMP}/godot/Godot_v${GODOT_VERSION}_linux.x86_64" "${RUNNER_TEMP}/godot/godot"
+          chmod +x "${RUNNER_TEMP}/godot/godot"
+          rm -f "${RUNNER_TEMP}/godot-editor.zip"
+
+          curl -fSL --retry 3 \
+            "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" \
+            -o "${RUNNER_TEMP}/godot-templates.tpz"
+          unzip -q "${RUNNER_TEMP}/godot-templates.tpz" -d "${RUNNER_TEMP}/templates-extract"
+          mv "${RUNNER_TEMP}/templates-extract/templates/"* "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf "${RUNNER_TEMP}/godot-templates.tpz" "${RUNNER_TEMP}/templates-extract"
+
+      - name: Export Windows and Linux builds headless
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows build/linux dist
+          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Windows Desktop" ../build/windows/the-jjk.exe
+          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Linux" ../build/linux/the-jjk.x86_64
+
+      - name: Package release archives
+        run: |
+          set -euo pipefail
+          (cd build/windows && zip -r ../../dist/the-jjk-windows-x86_64.zip .)
+          (cd build/linux && zip -r ../../dist/the-jjk-linux-x86_64.zip .)
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-jjk-builds
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Push builds to itch.io via butler
+        if: vars.ITCH_ENABLED == 'true'
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_USER: ${{ vars.ITCH_USER }}
+          ITCH_GAME: ${{ vars.ITCH_GAME }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUTLER_API_KEY:-}" ] || [ -z "${ITCH_USER:-}" ] || [ -z "${ITCH_GAME:-}" ]; then
+            echo "ERROR: ITCH_ENABLED is true, but BUTLER_API_KEY, ITCH_USER, or ITCH_GAME is missing." >&2
+            exit 1
+          fi
+          curl -fSL --retry 3 "https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default" -o "${RUNNER_TEMP}/butler.zip"
+          unzip -q "${RUNNER_TEMP}/butler.zip" -d "${RUNNER_TEMP}/butler"
+          chmod +x "${RUNNER_TEMP}/butler/butler"
+          "${RUNNER_TEMP}/butler/butler" -V
+          "${RUNNER_TEMP}/butler/butler" push build/windows "${ITCH_USER}/${ITCH_GAME}:windows-alpha" --userversion "${RELEASE_VERSION}"
+          "${RUNNER_TEMP}/butler/butler" push build/linux "${ITCH_USER}/${ITCH_GAME}:linux-alpha" --userversion "${RELEASE_VERSION}"
