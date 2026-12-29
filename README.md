@@ -20,16 +20,29 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
    16-tick input ring buffer (frozen during hitstop), Rush/Smash/Air branching cancel DAG, front guard vs cross-up bypass, guard-breaking charged heavies, Just-Frame/stun-cancel Vanish, symmetric Clash, 3D hitbox spheres, P2 Training Dummy modes (`F2`), and 60-tick Frame Meter.
 3. **Stage 1.3 — Energy Economy, Critical Flash & 2 Asymmetric Kits** ✅
    Active Energy (`CE`) charging (`0..1000`), energy-gated Vanish, BT3 `Charge + Light/Heavy` signature techniques cancellable from Rush strings, Just-Frame **Critical Flash** triggering **Awakened Zone** (`-20%` costs / `+25%` gains), **Wall Slam** knockbacks, mid-air opposing projectile clash, and 2 distinct white-label kits (`Vessel Brawler` vs `Arcane Tactician`, cycled with `F3`).
-4. **Stage 2+ — Character Select, Start Menu, Art/Audio, AI & Polish** *(next)*
+4. **Stage 1.4 — Timed Critical Flash & Mobile Casting** ✅
+   Any physical hit becomes a **Critical Flash** (double damage) when attack is pressed once more as it lands: 3-tick window, +2 per flash landed, capped at 7, forfeited by mashing. Energy regenerates passively and from hitting or blocking. Techniques are cast while walking and boosted with a per-fighter key sequence; cancelling from a Rush string skips the cast but cannot be boosted. Projectiles are placeholder shapes (spheres for the Tactician, a slab for the Brawler).
+5. **Stage 1.5 — Knock-Out, Rounds & Bars** ✅
+   Best of 3 rounds with a 99-second clock. Fighters at 0 HP are knocked out; a double KO or equal health on time-up is a draw and replays the round. Health, energy, and round wins are drawn as plain rectangles.
+6. **Stage 1.6 — AI Opponent** ✅
+   Deterministic AI that plays through the same inputs as a human. It sees its opponent late and makes mistakes according to its level (24 / 16 / 10 ticks and 35 / 15 / 5 %), with no health or damage bonuses.
+7. **Stage 2+ — Character Select, Start Menu, Art/Audio & Polish** *(next)*
 
-### Stage 1.3 Controls
+### Controls
 
-| Actor | Move | Jump | Dash/Step | Light | Heavy (tap / hold) | Guard/Vanish | Charge CE (+Tech1/2) |
+| Actor | Move | Jump | Dash/Step | Light | Heavy (tap / hold) | Guard/Vanish | Technique (hold) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` | Hold `Q`/`C`/`LT` (`+J`/`+K`) |
-| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` | Hold `0`/`Num4`/`LT` (`+7`/`+8`) |
+| **P1** | `WASD` / Pad0 LS | `Space` / `A` | `Shift` / `B`/`RB` | `J` / `LMB` / `X` | `K` / `RMB` / `Y` | `L`/`E` / `LB` | `C` / `LT` (+Light / +Heavy) |
+| **P2** *(F2: Manual 2P)* | `Arrows` / Pad1 LS | `Enter`/`Num0` / `A` | `\`/`O` / `B`/`RB` | `7`/`Num1` / `X` | `8`/`Num2` / `Y` | `9`/`Num3` / `LB` | `0`/`Num4` / `LT` (+Light / +Heavy) |
 
-Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` P2 mode · `F3` swap matchup kits · `R` reset arena.
+Boost sequence while casting (the HUD shows the key while its window is open; a wrong or mistimed key locks the current power):
+
+| Fighter | P1 | P2 | Gamepad |
+| :--- | :--- | :--- | :--- |
+| **Arcane Tactician** | `Q` → `T` | `I` → `Y` | D-pad up → right |
+| **Vessel Brawler** | `X` → `G` | `P` → `U` | D-pad left → down |
+
+Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` P2 mode (stand → auto-guard → AI easy → normal → hard → manual) · `F3` swap matchup kits · `F4` restart match · `F5` show/hide the lab text.
 
 ## Local Setup
 

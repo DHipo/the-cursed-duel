@@ -11,11 +11,21 @@ The workspace enforces a hard boundary between simulation rules and rendering/to
   - Fixed integer timestep (`SIMULATION_HZ = 60`, `Tick(u32)`). Never drive combat timing from variable `delta_time: f32`.
   - Core-driven kinematics: analytical capsules/spheres and position updates live in Rust, never in skeletal root motion or scene callbacks.
   - All combat states and transitions are modeled with exhaustive Algebraic Data Types (`enum`/`struct`) so invalid states fail at compile time.
+  - Layers, each unaware of the ones above it: `ArenaSimulation` resolves combat for one round, `MatchSimulation` wraps it with phases, clock, and score, and `AiBrain` only reads the simulation and returns a `PlayerInputFrame`, exactly like a human player.
+  - Randomness only comes from seeds passed in by the caller. The same seed and inputs always replay the same match.
 - **`crates/godot-bridge`** is a thin GDExtension (`cdylib`) adapter using `godot = "0.5"` (Godot 4.6 API).
   - Feeds raw frame inputs into `combat-core`.
   - Applies resulting transforms and dispatches exhaustive `match` handlers over domain events to Godot nodes, animations, VFX, and audio.
   - Keeps Godot stringly-typed lookups confined to the bridge boundary.
 - **`godot/`** is the visual shell and editor workspace (3D scenes, `AnimationPlayer` timelines, shaders, particles, UI).
+
+### Where things live in `combat-core`
+
+- `arena.rs` only orders the phases of a tick; each phase lives in `arena/` (`actions`, `techniques`, `vanish`, `movement`, `hits`, `projectiles`).
+- Tuning data is static and in one place per thing: `fighter_spec`, `move_spec`, `projectile_spec`.
+- **Adding a fighter:** a `FighterArchetype` variant, its `FighterSpec`, and its entry in `FighterArchetype::ALL`. New techniques add a `MoveId` with its `MoveSpec`, plus a `ProjectileKind` with its `ProjectileSpec` if they throw something. The AI reads those tables, so it can already play the new fighter. The `F3` lab matchups are listed in the bridge.
+- `tests/rules/` checks the rules through the public API, `tests/determinism.rs` guards replays, snapshots, port symmetry, and invariants, and `src/<module>/tests.rs` covers what needs private state.
+- `cargo run --release -p combat-core --example bench_sim` measures the cost of a tick. Measure before optimizing.
 
 ## 2. Asset & IP Governance
 
