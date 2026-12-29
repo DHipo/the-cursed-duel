@@ -59,3 +59,53 @@ jobs:
 
       - name: Build workspace
         run: cargo build --workspace
+
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98"
+          components: llvm-tools
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: coverage
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+
+      - name: Run coverage tests
+        run: cargo llvm-cov -p combat-core --no-report
+
+      - name: Write summary and generate HTML report
+        run: |
+          set -euo pipefail
+          {
+            echo "## combat-core coverage"
+            echo '```text'
+            cargo llvm-cov report --color never
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov report --html
+
+      - name: Upload HTML coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: combat-core-coverage-html
+          path: target/llvm-cov/html
+          if-no-files-found: error

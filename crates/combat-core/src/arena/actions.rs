@@ -322,13 +322,10 @@ fn match_trigger(
     current_tick: u32,
 ) -> bool {
     match trigger {
-        CancelTrigger::Technique(btn) => {
-            input.technique_down
-                && fighter
-                    .input_buffer
-                    .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, None)
-                    .is_some()
-        }
+        CancelTrigger::Technique(btn) => fighter
+            .input_buffer
+            .consume_technique_press(current_tick, COMBO_BUFFER_WINDOW, btn, input.technique_down)
+            .is_some(),
         CancelTrigger::DirButton(dir, btn) => fighter
             .input_buffer
             .consume_press(current_tick, COMBO_BUFFER_WINDOW, btn, Some(dir))

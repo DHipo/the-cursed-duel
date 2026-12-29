@@ -26,7 +26,9 @@ The workspace enforces a hard boundary between simulation rules and rendering/to
 - Starters, cancel routes (including technique cancels), and per-fighter `ComboOverride`s are table-driven via `FighterSpec` and `MoveSpec` (`MovePayload`, `MoveMotion`, `GuardBreak`). Route ordering and bounds are enforced by `validate_starter_routes` and `validate_cancel_routes`.
 - **Adding a fighter:** a `FighterArchetype` variant, its `FighterSpec`, and its entry in `FighterArchetype::ALL`. New techniques add a `MoveId` with its `MoveSpec`, plus a `ProjectileKind` with its `ProjectileSpec` if they throw something. The AI reads those tables, so it can already play the new fighter. The `F3` lab matchups are listed in the bridge.
 - `tests/rules/` checks the rules through the public API, `tests/determinism.rs` guards replays, snapshots, port symmetry, and invariants, and `src/<module>/tests.rs` covers what needs private state.
+- `tests/ai_coverage.rs` runs AI vs AI matches across every fighter pairing and checks that every reachable starter and cancel route is exercised, so a new fighter is covered automatically without writing extra tests.
 - `cargo run --release -p combat-core --example bench_sim` measures the cost of a tick. Measure before optimizing.
+- `cargo run --release -p combat-core --example balance` runs AI vs AI matchups and difficulty mirrors to report win rates, match length, casts, and technique cancels.
 
 ## 2. Asset & IP Governance
 

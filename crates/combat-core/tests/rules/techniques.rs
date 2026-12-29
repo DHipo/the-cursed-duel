@@ -272,3 +272,311 @@ fn rush_cancels_into_instant_technique_on_hit() {
     });
     assert_eq!(current_move(sim.p1()), Some(MoveId::EchoSlab));
 }
+
+#[test]
+fn technique_tapped_during_hitstop_still_comes_out() {
+    for arch in FighterArchetype::ALL {
+        let cases = [
+            (
+                TechniqueSlot::Primary,
+                PlayerInputFrame {
+                    technique_down: true,
+                    light_just_pressed: true,
+                    ..PlayerInputFrame::NEUTRAL
+                },
+            ),
+            (
+                TechniqueSlot::Secondary,
+                PlayerInputFrame {
+                    technique_down: true,
+                    heavy_just_pressed: true,
+                    ..PlayerInputFrame::NEUTRAL
+                },
+            ),
+        ];
+
+        for (slot, press) in cases {
+            let (expected_move, _) = arch.technique_move(slot);
+            let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
+            let mut events = Vec::new();
+            events.extend(sim.step(p1_only(press)).iter());
+            while sim.p1().hitstop_ticks > 0 {
+                events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+            }
+            events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+
+            let used_expected = events.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::TechniqueUsed {
+                        attacker: FighterSlot::P1,
+                        move_id,
+                        ..
+                    } if *move_id == expected_move
+                )
+            });
+            let started_rush2 = events.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::MoveStarted {
+                        attacker: FighterSlot::P1,
+                        move_id: MoveId::Rush2,
+                        ..
+                    }
+                )
+            });
+            assert!(
+                used_expected,
+                "{arch:?} {slot:?}: expected TechniqueUsed({expected_move:?}), current move {:?}, events {events:?}",
+                current_move(sim.p1())
+            );
+            assert!(
+                !started_rush2,
+                "{arch:?} {slot:?}: Rush2 started instead of {expected_move:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn plain_press_during_hitstop_still_chains_the_rush() {
+    for arch in FighterArchetype::ALL {
+        let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
+        let mut events = Vec::new();
+        events.extend(sim.step(p1_tap_light()).iter());
+        while sim.p1().hitstop_ticks > 0 {
+            events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+        }
+        events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+
+        assert_eq!(
+            current_move(sim.p1()),
+            Some(MoveId::Rush2),
+            "{arch:?}: expected plain Light during hitstop to chain into Rush2"
+        );
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, CombatEvent::TechniqueUsed { .. })),
+            "{arch:?}: plain Light unexpectedly triggered a technique"
+        );
+    }
+}
+
+#[test]
+fn technique_modifier_pressed_after_the_button_still_counts() {
+    for arch in FighterArchetype::ALL {
+        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
+        let hold_tech = p1_only(PlayerInputFrame {
+            technique_down: true,
+            ..PlayerInputFrame::NEUTRAL
+        });
+        let mut events = Vec::new();
+        events.extend(sim.step(p1_tap_light()).iter());
+        while sim.p1().hitstop_ticks > 0 {
+            events.extend(sim.step(hold_tech).iter());
+        }
+        events.extend(sim.step(hold_tech).iter());
+
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                CombatEvent::TechniqueUsed {
+                    attacker: FighterSlot::P1,
+                    move_id,
+                    ..
+                } if *move_id == expected_move
+            )),
+            "{arch:?}: expected {expected_move:?} when technique modifier is held after Light, got {:?}",
+            current_move(sim.p1())
+        );
+    }
+}
+
+#[test]
+fn one_buffered_technique_press_is_used_once() {
+    for arch in FighterArchetype::ALL {
+        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let mut sim = land_rush1_into_hitstop(arch, FighterArchetype::ArcaneZoner);
+        let tap_primary = p1_only(PlayerInputFrame {
+            technique_down: true,
+            light_just_pressed: true,
+            ..PlayerInputFrame::NEUTRAL
+        });
+        let mut events = Vec::new();
+        events.extend(sim.step(tap_primary).iter());
+        while sim.p1().hitstop_ticks > 0 {
+            events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+        }
+        events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+
+        let tech_count = events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    CombatEvent::TechniqueUsed {
+                        attacker: FighterSlot::P1,
+                        move_id,
+                        ..
+                    } if *move_id == expected_move
+                )
+            })
+            .count();
+        assert_eq!(
+            tech_count,
+            1,
+            "{arch:?}: expected exactly one TechniqueUsed({expected_move:?}), current move {:?}",
+            current_move(sim.p1())
+        );
+        assert!(
+            !sim.p1().input_buffer.has_unconsumed_press(
+                sim.tick().0,
+                COMBO_BUFFER_WINDOW,
+                ButtonMask::LIGHT,
+                None,
+            ),
+            "{arch:?}: buffered Light press was not consumed by the technique"
+        );
+
+        let mut follow_up_events = Vec::new();
+        for _ in 0..40 {
+            follow_up_events.extend(sim.step(DualInputFrame::NEUTRAL).iter());
+        }
+        assert!(
+            !follow_up_events.iter().any(|e| matches!(
+                e,
+                CombatEvent::TechniqueUsed {
+                    attacker: FighterSlot::P1,
+                    ..
+                } | CombatEvent::MoveStarted {
+                    attacker: FighterSlot::P1,
+                    ..
+                } | CombatEvent::InsufficientEnergy {
+                    fighter: FighterSlot::P1,
+                    ..
+                }
+            )),
+            "{arch:?}: a single buffered technique press triggered a second action: {follow_up_events:?}"
+        );
+        assert_eq!(
+            sim.p1().action,
+            ActionState::Locomotion(LocomotionState::GroundedFree)
+        );
+    }
+}
+
+#[test]
+fn technique_press_in_the_air_is_a_normal_air_attack() {
+    let cases = [
+        (
+            PlayerInputFrame {
+                technique_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            MoveId::AirRush1,
+        ),
+        (
+            PlayerInputFrame {
+                technique_down: true,
+                heavy_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            MoveId::AirSmashDown,
+        ),
+    ];
+
+    for (air_press, expected_move) in cases {
+        let mut sim = ArenaSimulation::default_duel();
+        let _ = sim.step(p1_only(PlayerInputFrame {
+            jump_just_pressed: true,
+            ..PlayerInputFrame::NEUTRAL
+        }));
+        assert!(matches!(
+            sim.p1().action,
+            ActionState::Locomotion(LocomotionState::Airborne { .. })
+        ));
+        let evs = sim.step(p1_only(air_press));
+        assert_eq!(current_move(sim.p1()), Some(expected_move));
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            CombatEvent::MoveStarted {
+                attacker: FighterSlot::P1,
+                move_id,
+                ..
+            } if move_id == expected_move
+        )));
+        assert!(
+            !evs.iter()
+                .any(|e| matches!(e, CombatEvent::TechniqueUsed { .. }))
+        );
+    }
+}
+
+#[test]
+fn technique_tapped_during_recovery_casts_when_free() {
+    for arch in FighterArchetype::ALL {
+        let (expected_move, _) = arch.technique_move(TechniqueSlot::Primary);
+        let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(arch, FighterArchetype::ArcaneZoner);
+        // Sidestep into DashRecovery, then tap technique + Light inside COMBO_BUFFER_WINDOW.
+        let _ = sim.step(p1_only(PlayerInputFrame {
+            movement: LockOnMoveInput {
+                forward: -1.0,
+                strafe: 0.0,
+            },
+            dash_just_pressed: true,
+            ..PlayerInputFrame::NEUTRAL
+        }));
+        for _ in 0..20 {
+            if matches!(
+                sim.p1().action,
+                ActionState::Locomotion(LocomotionState::DashRecovery { ticks_left })
+                    if ticks_left < COMBO_BUFFER_WINDOW
+            ) {
+                break;
+            }
+            let _ = sim.step(DualInputFrame::NEUTRAL);
+        }
+        assert!(
+            matches!(
+                sim.p1().action,
+                ActionState::Locomotion(LocomotionState::DashRecovery { ticks_left })
+                    if ticks_left < COMBO_BUFFER_WINDOW
+            ),
+            "{arch:?}: failed to reach DashRecovery within COMBO_BUFFER_WINDOW"
+        );
+
+        let _ = sim.step(p1_only(PlayerInputFrame {
+            technique_down: true,
+            light_just_pressed: true,
+            ..PlayerInputFrame::NEUTRAL
+        }));
+        while matches!(
+            sim.p1().action,
+            ActionState::Locomotion(LocomotionState::DashRecovery { .. })
+        ) {
+            let _ = sim.step(DualInputFrame::NEUTRAL);
+        }
+        let evs = sim.step(DualInputFrame::NEUTRAL);
+
+        assert!(
+            matches!(
+                sim.p1().action,
+                ActionState::Casting { move_id, .. } if move_id == expected_move
+            ),
+            "{arch:?}: expected ActionState::Casting({expected_move:?}), got {:?}",
+            sim.p1().action
+        );
+        assert!(evs.iter().any(|e| matches!(
+            e,
+            CombatEvent::TechniqueUsed {
+                attacker: FighterSlot::P1,
+                move_id,
+                ..
+            } if move_id == expected_move
+        )));
+    }
+}

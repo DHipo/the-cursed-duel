@@ -95,6 +95,7 @@ pub struct BufferedEntry {
     pub dir: RelDir,
     pub pressed: ButtonMask,
     pub consumed: ButtonMask,
+    pub technique_down: bool,
 }
 
 /// Fixed-capacity ring buffer preserving button presses even during hitstop frames.
@@ -123,6 +124,7 @@ impl InputBuffer {
                 dir: RelDir::Neutral,
                 pressed: ButtonMask::NONE,
                 consumed: ButtonMask::NONE,
+                technique_down: false,
             }; INPUT_BUFFER_CAPACITY],
             head: 0,
             len: 0,
@@ -152,6 +154,7 @@ impl InputBuffer {
             dir,
             pressed,
             consumed: ButtonMask::NONE,
+            technique_down: input.technique_down,
         };
         self.head = (self.head + 1) % INPUT_BUFFER_CAPACITY;
         if self.len < INPUT_BUFFER_CAPACITY {
@@ -168,21 +171,8 @@ impl InputBuffer {
         btn: ButtonMask,
         dir_filter: Option<RelDir>,
     ) -> bool {
-        let max_age = u32::from(window);
-        for offset in 0..self.len {
-            let idx = (self.head + INPUT_BUFFER_CAPACITY - 1 - offset) % INPUT_BUFFER_CAPACITY;
-            let entry = &self.entries[idx];
-            if current_tick.saturating_sub(entry.tick) >= max_age {
-                continue;
-            }
-            if entry.pressed.contains(btn)
-                && !entry.consumed.contains(btn)
-                && dir_filter.is_none_or(|d| entry.dir == d)
-            {
-                return true;
-            }
-        }
-        false
+        self.find_unconsumed_idx(current_tick, window, btn, dir_filter, false)
+            .is_some()
     }
 
     /// Consumes the newest matching unconsumed button press inside `[0, window)` ticks.
@@ -194,19 +184,57 @@ impl InputBuffer {
         btn: ButtonMask,
         dir_filter: Option<RelDir>,
     ) -> Option<RelDir> {
+        self.consume_matching(current_tick, window, btn, dir_filter, false)
+    }
+
+    /// Consumes the newest unconsumed press of `btn` inside `[0, window)` ticks that qualifies
+    /// as a technique: either the modifier was held on the press tick, or it is held right now.
+    pub fn consume_technique_press(
+        &mut self,
+        current_tick: u32,
+        window: u16,
+        btn: ButtonMask,
+        technique_down_now: bool,
+    ) -> Option<RelDir> {
+        self.consume_matching(current_tick, window, btn, None, !technique_down_now)
+    }
+
+    fn consume_matching(
+        &mut self,
+        current_tick: u32,
+        window: u16,
+        btn: ButtonMask,
+        dir_filter: Option<RelDir>,
+        require_technique: bool,
+    ) -> Option<RelDir> {
+        let idx =
+            self.find_unconsumed_idx(current_tick, window, btn, dir_filter, require_technique)?;
+        let entry = &mut self.entries[idx];
+        entry.consumed.insert(btn);
+        Some(entry.dir)
+    }
+
+    fn find_unconsumed_idx(
+        &self,
+        current_tick: u32,
+        window: u16,
+        btn: ButtonMask,
+        dir_filter: Option<RelDir>,
+        require_technique: bool,
+    ) -> Option<usize> {
         let max_age = u32::from(window);
         for offset in 0..self.len {
             let idx = (self.head + INPUT_BUFFER_CAPACITY - 1 - offset) % INPUT_BUFFER_CAPACITY;
-            let entry = &mut self.entries[idx];
+            let entry = &self.entries[idx];
             if current_tick.saturating_sub(entry.tick) >= max_age {
                 continue;
             }
             if entry.pressed.contains(btn)
                 && !entry.consumed.contains(btn)
                 && dir_filter.is_none_or(|d| entry.dir == d)
+                && (!require_technique || entry.technique_down)
             {
-                entry.consumed.insert(btn);
-                return Some(entry.dir);
+                return Some(idx);
             }
         }
         None

@@ -61,6 +61,22 @@ Lab hotkeys: `F1` pause · `.` step **1 tick (1/60s)** · `F2` P2 mode (stand �
    ```
 5. **Godot `4.6-stable`:** Download the standard (non-.NET) editor from the official Godot archive and open `godot/project.godot`.
 
+## Test quality
+
+- **Code coverage** — which lines and regions of `combat-core` tests execute (opens the HTML report in the browser):
+  ```sh
+  cargo llvm-cov -p combat-core --open
+  ```
+- **AI route coverage** — whether the AI uses every reachable starter and cancel route of every fighter in live matches:
+  ```sh
+  cargo test -p combat-core --test ai_coverage -- --nocapture
+  ```
+- **Mutation testing** — whether tests catch injected faults in `combat-core/src` lines touched by your current diff:
+  ```sh
+  git diff --output=target/changes.diff
+  cargo mutants --in-diff target/changes.diff
+  ```
+
 ## Releases & Distribution (CD)
 
 Releases are triggered **only** by semantic version tags (`v*.*.*`) or manual `workflow_dispatch` on [`.github/workflows/release.yml`](.github/workflows/release.yml):

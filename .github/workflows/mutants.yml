@@ -1,0 +1,117 @@
+name: Mutants
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    name: Mutants (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.98"
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: mutants
+
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+
+      - name: Run cargo-mutants
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+
+          args=(--shard "${SHARD}/4")
+          if [ "$EVENT_NAME" = "push" ]; then
+            if [ -z "${BEFORE_SHA:-}" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              echo "No previous commit on branch; running full mutation suite for shard ${SHARD}/4."
+            else
+              diff_file="${RUNNER_TEMP:-target}/push.diff"
+              mkdir -p "$(dirname "$diff_file")"
+              git diff "$BEFORE_SHA" "$CURRENT_SHA" > "$diff_file"
+              if [ ! -s "$diff_file" ]; then
+                {
+                  echo "## Mutants (shard ${SHARD}/4)"
+                  echo ""
+                  echo "Empty diff between \`${BEFORE_SHA}\` and \`${CURRENT_SHA}\`; skipped."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              args+=(--in-diff "$diff_file")
+            fi
+          fi
+
+          set +e
+          cargo mutants "${args[@]}"
+          status=$?
+          set -e
+
+          {
+            echo "## Mutants (shard ${SHARD}/4)"
+            echo ""
+            echo "Exit code: \`${status}\`"
+            echo ""
+            echo "### Missed"
+            if [ -s mutants.out/missed.txt ]; then
+              echo '```text'
+              cat mutants.out/missed.txt
+              echo '```'
+            else
+              echo "None."
+            fi
+            echo ""
+            echo "### Timed out"
+            if [ -s mutants.out/timeout.txt ]; then
+              echo '```text'
+              cat mutants.out/timeout.txt
+              echo '```'
+            else
+              echo "None."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          case "$status" in
+            0|2|3) exit 0 ;;
+            *)
+              echo "cargo-mutants failed with exit code ${status}" >&2
+              exit "$status"
+              ;;
+          esac
+
+      - name: Upload mutants.out artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-out-shard-${{ matrix.shard }}
+          path: mutants.out
+          if-no-files-found: ignore

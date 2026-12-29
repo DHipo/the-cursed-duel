@@ -297,6 +297,38 @@ fn hard_beats_easy_most_of_the_time() {
 }
 
 #[test]
+fn ai_cancels_strings_into_techniques() {
+    let mut cancels = 0_usize;
+    for fighter in FighterArchetype::ALL {
+        for seed in 1..=25_u32 {
+            let mut sim = arena(ZONER, fighter);
+            let mut brain = AiBrain::new(AiLevel::Normal, seed);
+            for _ in 0..900 {
+                let was_attacking = matches!(sim.p2().action, ActionState::Attacking { .. });
+                let (_, events) = step_against(&mut sim, &mut brain, PlayerInputFrame::NEUTRAL);
+                if was_attacking
+                    && events.iter().any(|e| {
+                        matches!(
+                            e,
+                            CombatEvent::TechniqueUsed {
+                                attacker: FighterSlot::P2,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    cancels += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        cancels >= 15,
+        "expected Normal AI to cancel strings into techniques, got {cancels}"
+    );
+}
+
+#[test]
 fn ai_matches_always_finish_with_valid_state() {
     for matchup in MATCHUPS {
         for seed in 1..=100 {
