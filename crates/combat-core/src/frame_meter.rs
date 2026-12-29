@@ -33,7 +33,7 @@ impl FrameStateKind {
         match fighter.action {
             ActionState::Locomotion(LocomotionState::GroundedFree) => Self::Neutral,
             ActionState::Locomotion(_) => Self::Movement,
-            ActionState::ChargingHeavy { .. } => Self::Charge,
+            ActionState::ChargingEnergy { .. } | ActionState::ChargingHeavy { .. } => Self::Charge,
             ActionState::Attacking { move_id, tick, .. } => {
                 if fighter.action.has_open_cancel_window() {
                     Self::CancelWindow

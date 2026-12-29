@@ -1,4 +1,5 @@
 use crate::input_buffer::{ButtonMask, RelDir};
+use crate::projectiles::ProjectileKind;
 
 /// Hold duration (ticks) required for `HeavySmash` to become fully charged (guard-break).
 pub const HEAVY_FULL_CHARGE_TICKS: u16 = 16;
@@ -9,13 +10,13 @@ pub const HEAVY_MAX_HOLD_TICKS: u16 = 28;
 /// Invulnerable vanish teleport duration (ticks).
 pub const VANISH_DURATION_TICKS: u16 = 10;
 
-/// Cooldown (ticks) between defensive vanishes prior to Stage 1.3 energy economy (1.5 s).
-pub const VANISH_COOLDOWN_TICKS: u16 = 90;
+/// Short anti-double-tap cooldown (ticks) between vanishes (now gated primarily by energy).
+pub const VANISH_COOLDOWN_TICKS: u16 = 18;
 
-/// Starting and maximum health points for Stage 1.2 mirror fighters.
+/// Starting and maximum health points for fighters.
 pub const DEFAULT_MAX_HP: u16 = 1000;
 
-/// Exhaustive move identifier table for the Stage 1.2 mirror BT3 kit.
+/// Exhaustive move identifier table for the mirror BT3 kit + 2 asymmetric archetype kits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MoveId {
     Rush1,
@@ -29,6 +30,12 @@ pub enum MoveId {
     AirRush1,
     AirRush2,
     AirSmashDown,
+    // Vessel Brawler signature techniques
+    DivergentPalm,
+    ShockwaveSlam,
+    // Arcane Tactician signature techniques
+    GravityPullOrb,
+    RepulsorBlast,
 }
 
 impl MoveId {
@@ -47,6 +54,10 @@ impl MoveId {
             Self::AirRush1 => "AirRush1",
             Self::AirRush2 => "AirRush2",
             Self::AirSmashDown => "AirSmashDown",
+            Self::DivergentPalm => "DivergentPalm",
+            Self::ShockwaveSlam => "ShockwaveSlam",
+            Self::GravityPullOrb => "GravityPull",
+            Self::RepulsorBlast => "RepulsorBlast",
         }
     }
 }
@@ -120,6 +131,10 @@ pub struct MoveSpec {
     /// Bounded micro-homing active ONLY during `1..=startup_ticks`.
     pub startup_homing_deg_per_tick: f32,
     pub airborne_move: bool,
+    pub super_armor_startup: bool,
+    pub spawns_projectile: Option<ProjectileKind>,
+    pub plants_echo: bool,
+    pub energy_gain_on_hit: u16,
     pub hitbox_forward: f32,
     pub hitbox_height: f32,
     pub hitbox_radius: f32,
@@ -328,6 +343,10 @@ static RUSH1_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 5.0,
     startup_homing_deg_per_tick: 12.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 35,
     hitbox_forward: 0.95,
     hitbox_height: 1.05,
     hitbox_radius: 0.52,
@@ -350,6 +369,10 @@ static RUSH2_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 5.5,
     startup_homing_deg_per_tick: 12.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 40,
     hitbox_forward: 1.00,
     hitbox_height: 1.05,
     hitbox_radius: 0.54,
@@ -372,6 +395,10 @@ static RUSH3_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 6.0,
     startup_homing_deg_per_tick: 10.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 45,
     hitbox_forward: 1.05,
     hitbox_height: 1.10,
     hitbox_radius: 0.58,
@@ -394,6 +421,10 @@ static RUSH_FINISHER_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 7.0,
     startup_homing_deg_per_tick: 9.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 55,
     hitbox_forward: 1.10,
     hitbox_height: 1.10,
     hitbox_radius: 0.62,
@@ -417,6 +448,10 @@ static HEAVY_SMASH_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 7.5,
     startup_homing_deg_per_tick: 8.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 55,
     hitbox_forward: 1.10,
     hitbox_height: 1.05,
     hitbox_radius: 0.65,
@@ -440,6 +475,10 @@ static LIFT_STRIKE_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 6.0,
     startup_homing_deg_per_tick: 9.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 45,
     hitbox_forward: 1.00,
     hitbox_height: 1.10,
     hitbox_radius: 0.60,
@@ -463,6 +502,10 @@ static SWEEP_KICK_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 5.0,
     startup_homing_deg_per_tick: 8.0,
     airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 45,
     hitbox_forward: 1.05,
     hitbox_height: 0.45,
     hitbox_radius: 0.60,
@@ -484,6 +527,10 @@ static AIR_PURSUIT_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 22.0,
     startup_homing_deg_per_tick: 25.0,
     airborne_move: true,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 0,
     hitbox_forward: 0.0,
     hitbox_height: 1.0,
     hitbox_radius: 0.0,
@@ -506,6 +553,10 @@ static AIR_RUSH1_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 4.5,
     startup_homing_deg_per_tick: 12.0,
     airborne_move: true,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 35,
     hitbox_forward: 0.95,
     hitbox_height: 1.00,
     hitbox_radius: 0.56,
@@ -529,6 +580,10 @@ static AIR_RUSH2_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 4.8,
     startup_homing_deg_per_tick: 12.0,
     airborne_move: true,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 40,
     hitbox_forward: 1.00,
     hitbox_height: 1.00,
     hitbox_radius: 0.58,
@@ -552,6 +607,10 @@ static AIR_SMASH_DOWN_SPEC: MoveSpec = MoveSpec {
     step_in_speed: 6.0,
     startup_homing_deg_per_tick: 10.0,
     airborne_move: true,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 50,
     hitbox_forward: 1.05,
     hitbox_height: 0.95,
     hitbox_radius: 0.65,
@@ -564,6 +623,113 @@ static AIR_SMASH_DOWN_SPEC: MoveSpec = MoveSpec {
         stun_ticks: 30,
         speed_xz: 6.0,
         speed_y: -16.0,
+    },
+    cancel_routes: &[],
+};
+
+// --- Stage 1.3 Asymmetric Archetype Signature Techniques ---
+
+static DIVERGENT_PALM_SPEC: MoveSpec = MoveSpec {
+    startup_ticks: 7,
+    active_ticks: 4,
+    recovery_ticks: 13,
+    step_in_speed: 10.5,
+    startup_homing_deg_per_tick: 16.0,
+    airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: None,
+    plants_echo: true,
+    energy_gain_on_hit: 0,
+    hitbox_forward: 1.05,
+    hitbox_height: 1.05,
+    hitbox_radius: 0.58,
+    base_damage: 50,
+    charged_damage: 50,
+    hitstop_ticks: 7,
+    charged_hitstop_ticks: 7,
+    blockstun_ticks: 12,
+    reaction: HitReaction::LightFlinch {
+        stun_ticks: 18,
+        pushback_speed: 1.5,
+    },
+    cancel_routes: &[],
+};
+
+static SHOCKWAVE_SLAM_SPEC: MoveSpec = MoveSpec {
+    startup_ticks: 12,
+    active_ticks: 5,
+    recovery_ticks: 18,
+    step_in_speed: 3.0,
+    startup_homing_deg_per_tick: 10.0,
+    airborne_move: false,
+    super_armor_startup: true,
+    spawns_projectile: None,
+    plants_echo: false,
+    energy_gain_on_hit: 0,
+    hitbox_forward: 0.0,
+    hitbox_height: 0.90,
+    hitbox_radius: 2.60,
+    base_damage: 135,
+    charged_damage: 135,
+    hitstop_ticks: 13,
+    charged_hitstop_ticks: 13,
+    blockstun_ticks: 16,
+    reaction: HitReaction::Launch {
+        stun_ticks: 38,
+        speed_xz: 5.5,
+        speed_y: 9.5,
+    },
+    cancel_routes: &[],
+};
+
+static GRAVITY_PULL_ORB_SPEC: MoveSpec = MoveSpec {
+    startup_ticks: 9,
+    active_ticks: 2,
+    recovery_ticks: 14,
+    step_in_speed: 0.0,
+    startup_homing_deg_per_tick: 16.0,
+    airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: Some(ProjectileKind::GravityPull),
+    plants_echo: false,
+    energy_gain_on_hit: 0,
+    hitbox_forward: 0.0,
+    hitbox_height: 1.0,
+    hitbox_radius: 0.0,
+    base_damage: 0,
+    charged_damage: 0,
+    hitstop_ticks: 0,
+    charged_hitstop_ticks: 0,
+    blockstun_ticks: 0,
+    reaction: HitReaction::LightFlinch {
+        stun_ticks: 1,
+        pushback_speed: 0.0,
+    },
+    cancel_routes: &[],
+};
+
+static REPULSOR_BLAST_SPEC: MoveSpec = MoveSpec {
+    startup_ticks: 11,
+    active_ticks: 2,
+    recovery_ticks: 16,
+    step_in_speed: 0.0,
+    startup_homing_deg_per_tick: 14.0,
+    airborne_move: false,
+    super_armor_startup: false,
+    spawns_projectile: Some(ProjectileKind::Repulsor),
+    plants_echo: false,
+    energy_gain_on_hit: 0,
+    hitbox_forward: 0.0,
+    hitbox_height: 1.0,
+    hitbox_radius: 0.0,
+    base_damage: 0,
+    charged_damage: 0,
+    hitstop_ticks: 0,
+    charged_hitstop_ticks: 0,
+    blockstun_ticks: 0,
+    reaction: HitReaction::LightFlinch {
+        stun_ticks: 1,
+        pushback_speed: 0.0,
     },
     cancel_routes: &[],
 };
@@ -583,5 +749,9 @@ pub const fn move_spec(id: MoveId) -> &'static MoveSpec {
         MoveId::AirRush1 => &AIR_RUSH1_SPEC,
         MoveId::AirRush2 => &AIR_RUSH2_SPEC,
         MoveId::AirSmashDown => &AIR_SMASH_DOWN_SPEC,
+        MoveId::DivergentPalm => &DIVERGENT_PALM_SPEC,
+        MoveId::ShockwaveSlam => &SHOCKWAVE_SLAM_SPEC,
+        MoveId::GravityPullOrb => &GRAVITY_PULL_ORB_SPEC,
+        MoveId::RepulsorBlast => &REPULSOR_BLAST_SPEC,
     }
 }

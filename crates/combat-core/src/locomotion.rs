@@ -1,11 +1,13 @@
 use glam::{Vec2, Vec3};
 
 use crate::DT_SECONDS;
+use crate::archetype::{FighterArchetype, STARTING_ENERGY};
 use crate::combat::{ActionState, ActiveHitbox};
 use crate::config::FighterPhysicsConfig;
 use crate::input::{LockOnMoveInput, PlayerInputFrame};
 use crate::input_buffer::InputBuffer;
 use crate::moves::{DEFAULT_MAX_HP, move_spec};
+use crate::projectiles::DelayedEcho;
 
 /// Horizontal distance below which the previous lock-on vector is preserved to prevent flips.
 pub const LOCK_ON_DEADZONE: f32 = 0.05;
@@ -34,12 +36,16 @@ pub enum LocomotionState {
 /// Complete deterministic state for one combatant in the grounded 3D arena.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FighterState {
+    pub archetype: FighterArchetype,
     pub position: Vec3,
     /// Unit horizontal forward direction `(x, z)` facing the opponent.
     pub facing: Vec2,
     pub velocity: Vec3,
     pub action: ActionState,
     pub hp: u16,
+    pub energy: u16,
+    pub awakened_ticks: u16,
+    pub pending_echo: Option<DelayedEcho>,
     pub hitstop_ticks: u16,
     pub vanish_cooldown_ticks: u16,
     pub input_buffer: InputBuffer,
@@ -48,12 +54,21 @@ pub struct FighterState {
 impl FighterState {
     #[must_use]
     pub const fn new(position: Vec3, facing: Vec2) -> Self {
+        Self::with_archetype(FighterArchetype::VesselBrawler, position, facing)
+    }
+
+    #[must_use]
+    pub const fn with_archetype(archetype: FighterArchetype, position: Vec3, facing: Vec2) -> Self {
         Self {
+            archetype,
             position,
             facing,
             velocity: Vec3::ZERO,
             action: ActionState::Locomotion(LocomotionState::GroundedFree),
             hp: DEFAULT_MAX_HP,
+            energy: STARTING_ENERGY,
+            awakened_ticks: 0,
+            pending_echo: None,
             hitstop_ticks: 0,
             vanish_cooldown_ticks: 0,
             input_buffer: InputBuffer::new(),
@@ -236,7 +251,7 @@ fn advance_non_free_state(
                 StepDirection::Right => right_xz,
                 StepDirection::Back => -fwd_xz,
             };
-            let vel_xz = dir_vec * cfg.sidestep_speed;
+            let vel_xz = dir_vec * (cfg.sidestep_speed * fighter.archetype.sidestep_speed_scale());
             fighter.position.x += vel_xz.x * DT_SECONDS;
             fighter.position.z += vel_xz.y * DT_SECONDS;
             fighter.position.y = 0.0;
@@ -266,7 +281,8 @@ fn advance_non_free_state(
                 };
             }
 
-            let raw_step = cfg.homing_dash_speed * DT_SECONDS;
+            let dash_speed = cfg.homing_dash_speed * fighter.archetype.homing_dash_speed_scale();
+            let raw_step = dash_speed * DT_SECONDS;
             let max_step = (dist_xz - cfg.homing_dash_stop_distance).max(0.0);
             let step = raw_step.min(max_step);
             let vel_xz = fwd_xz * (step / DT_SECONDS);

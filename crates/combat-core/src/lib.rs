@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod archetype;
 mod arena;
 mod camera;
 mod combat;
@@ -9,9 +10,16 @@ mod input;
 mod input_buffer;
 mod locomotion;
 mod moves;
+mod projectiles;
 
 use glam::Vec3;
 
+pub use archetype::{
+    AWAKENED_DURATION_TICKS, CRITICAL_FLASH_DAMAGE, CRITICAL_FLASH_ENERGY_REFUND,
+    CRITICAL_FLASH_HITSTOP_TICKS, ENERGY_CHARGE_PER_TICK, FighterArchetype, MAX_ENERGY,
+    STARTING_ENERGY, TechniqueSlot, VANISH_ENERGY_COST, WALL_SLAM_BONUS_DAMAGE,
+    WALL_SLAM_SPEED_THRESHOLD, effective_energy_cost, scale_energy_gain,
+};
 pub use arena::ArenaSimulation;
 pub use camera::CameraPose;
 pub use combat::{
@@ -33,6 +41,10 @@ pub use moves::{
     CancelCondition, CancelRoute, CancelTrigger, DEFAULT_MAX_HP, HEAVY_FULL_CHARGE_TICKS,
     HEAVY_MAX_HOLD_TICKS, HitReaction, MoveId, MoveSpec, VANISH_COOLDOWN_TICKS,
     VANISH_DURATION_TICKS, move_spec,
+};
+pub use projectiles::{
+    DelayedEcho, ECHO_BLOCKSTUN_TICKS, ECHO_CHIP_DAMAGE, ECHO_DAMAGE, ECHO_DETONATION_DELAY_TICKS,
+    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileKind, ProjectilePool,
 };
 
 /// Fixed simulation tick rate (60 Hz). All combat timing is expressed in integer ticks.
@@ -78,7 +90,20 @@ mod tests {
 
     fn close_range_duel() -> ArenaSimulation {
         let mut sim = ArenaSimulation::default_duel();
-        // Dash P1 into close striking range (1.5 m) and wait out dash recovery.
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                dash_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        step_n(&mut sim, 40, DualInputFrame::NEUTRAL);
+        sim
+    }
+
+    fn close_range_with(p1_arch: FighterArchetype, p2_arch: FighterArchetype) -> ArenaSimulation {
+        let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(p1_arch, p2_arch);
         let _ = sim.step(DualInputFrame {
             p1: PlayerInputFrame {
                 dash_just_pressed: true,
@@ -233,6 +258,10 @@ mod tests {
     #[test]
     fn pushbox_collision_is_symmetric_with_zero_port_priority() {
         let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(
+            FighterArchetype::VesselBrawler,
+            FighterArchetype::VesselBrawler,
+        );
         let both_forward = DualInputFrame {
             p1: PlayerInputFrame {
                 movement: LockOnMoveInput {
@@ -397,7 +426,6 @@ mod tests {
                 }
             }
             assert!(hit_this_step, "expected {expected_next:?} to connect");
-            // Wait out hitstop so the cancel window opens on the next tick.
             while sim.p1().hitstop_ticks > 0 {
                 let _ = sim.step(DualInputFrame::NEUTRAL);
             }
@@ -424,11 +452,10 @@ mod tests {
 
     #[test]
     fn whiffed_rush_rejects_on_hit_cancel_forcing_recovery() {
-        let mut sim = ArenaSimulation::default_duel(); // 7m apart -> whiff
+        let mut sim = ArenaSimulation::default_duel();
         let _ = sim.step(p1_tap_light());
         assert_eq!(current_move(sim.p1()), Some(MoveId::Rush1));
         step_n(&mut sim, 7, DualInputFrame::NEUTRAL);
-        // Press Light during active/recovery on whiff -> must NOT cancel into Rush2.
         let _ = sim.step(p1_tap_light());
         assert_eq!(current_move(sim.p1()), Some(MoveId::Rush1));
     }
@@ -450,7 +477,6 @@ mod tests {
         });
         assert_eq!(current_move(sim.p1()), Some(MoveId::LiftStrike));
 
-        // Wait for LiftStrike hit + hitstop.
         let mut launched = false;
         for _ in 0..25 {
             let evs = sim.step(DualInputFrame::NEUTRAL);
@@ -472,7 +498,6 @@ mod tests {
             let _ = sim.step(DualInputFrame::NEUTRAL);
         }
 
-        // Cancel LiftStrike into AirPursuit with Dash.
         let _ = sim.step(DualInputFrame {
             p1: PlayerInputFrame {
                 dash_just_pressed: true,
@@ -482,7 +507,6 @@ mod tests {
         });
         assert_eq!(current_move(sim.p1()), Some(MoveId::AirPursuit));
 
-        // Advance pursuit until AirRush1 cancel window opens, then hit AirSmashDown.
         step_n(&mut sim, 7, DualInputFrame::NEUTRAL);
         assert!(sim.p1().position.y > 0.2);
         let _ = sim.step(DualInputFrame {
@@ -505,7 +529,6 @@ mod tests {
             },
         };
 
-        // Uncharged tap Heavy -> blocked.
         let mut sim_tap = close_range_duel();
         let _ = sim_tap.step(DualInputFrame {
             p1: PlayerInputFrame {
@@ -532,7 +555,6 @@ mod tests {
         assert!(blocked);
         assert_eq!(sim_tap.p2().hp, DEFAULT_MAX_HP);
 
-        // Fully charged Heavy (held >= 16 ticks) -> breaks guard.
         let mut sim_charge = close_range_duel();
         let _ = sim_charge.step(DualInputFrame {
             p1: PlayerInputFrame {
@@ -559,7 +581,6 @@ mod tests {
                 },
             },
         );
-        // Release Heavy to fire charged smash.
         let mut guard_broken = false;
         for _ in 0..25 {
             let evs = sim_charge.step(guard_p2);
@@ -590,11 +611,9 @@ mod tests {
             },
         };
         let mut duel = close_range_duel();
-        // P2 enters front Guard facing P1 (+Z).
         let _ = duel.step(guard_p2);
         assert!(matches!(duel.p2().action, ActionState::Guarding { .. }));
 
-        // Cross-up jump over guarding P2 while holding forward only during ascent/apex.
         let _ = duel.step(DualInputFrame {
             p1: PlayerInputFrame {
                 movement: LockOnMoveInput {
@@ -620,11 +639,9 @@ mod tests {
                 p2: guard_p2.p2,
             },
         );
-        // After passing above P2's head, coast to landing with neutral input.
         while duel.p1().position.y > 0.0 {
             let _ = duel.step(guard_p2);
         }
-        // Verify P1 crossed behind P2's locked guard facing.
         let to_p1 = glam::Vec2::new(
             duel.p1().position.x - duel.p2().position.x,
             duel.p1().position.z - duel.p2().position.z,
@@ -636,7 +653,6 @@ mod tests {
             to_p1.dot(duel.p2().facing)
         );
 
-        // Walk into close range behind P2's back if landing overshot slightly.
         while duel.horizontal_distance() > 1.35 {
             let _ = duel.step(DualInputFrame {
                 p1: PlayerInputFrame {
@@ -706,6 +722,7 @@ mod tests {
         }
         assert!(vanished);
         assert!(sim.p2().vanish_cooldown_ticks > 0);
+        assert_eq!(sim.p2().energy, STARTING_ENERGY - VANISH_ENERGY_COST);
         assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
     }
 
@@ -757,7 +774,6 @@ mod tests {
         assert!(saw_startup);
         assert!(saw_hitstop);
 
-        // Verify frame advantage math on Rush1 hit vs LiftStrike block.
         let mut adv_sim = close_range_duel();
         let _ = adv_sim.step(p1_tap_light());
         for _ in 0..12 {
@@ -774,5 +790,424 @@ mod tests {
             matches!(adv, Some(v) if v > 0),
             "Rush1 should be plus on hit, got {adv:?}"
         );
+    }
+
+    // --- Stage 1.3 Energy, Critical Flash & Asymmetric Kit Tests ---
+
+    #[test]
+    fn energy_charging_accumulates_and_caps_at_max_energy() {
+        let mut sim = ArenaSimulation::default_duel();
+        let hold_charge = DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        };
+        step_n(&mut sim, 10, hold_charge);
+        assert!(matches!(
+            sim.p1().action,
+            ActionState::ChargingEnergy { .. }
+        ));
+        assert_eq!(
+            sim.p1().energy,
+            STARTING_ENERGY + ENERGY_CHARGE_PER_TICK * 10
+        );
+        step_n(&mut sim, 200, hold_charge);
+        assert_eq!(sim.p1().energy, MAX_ENERGY);
+    }
+
+    #[test]
+    fn vanish_consumes_energy_and_fails_when_energy_is_insufficient() {
+        let mut sim = close_range_duel();
+        // Spend P2 energy via RepulsorBlast (280) while P1 blocks -> leaves P2 with 20 < 150 CE.
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                guard_down: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame {
+                charge_down: true,
+                heavy_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+        });
+        assert_eq!(sim.p2().energy, STARTING_ENERGY - 280);
+        // Wait for projectile block & P2 recovery while P1 holds guard.
+        step_n(
+            &mut sim,
+            45,
+            DualInputFrame {
+                p1: PlayerInputFrame {
+                    guard_down: true,
+                    ..PlayerInputFrame::NEUTRAL
+                },
+                p2: PlayerInputFrame::NEUTRAL,
+            },
+        );
+
+        // Release guard so P1 returns to neutral GroundedFree before attacking.
+        step_n(&mut sim, 2, DualInputFrame::NEUTRAL);
+
+        let _ = sim.step(p1_tap_light());
+        step_n(&mut sim, 4, DualInputFrame::NEUTRAL);
+        let mut took_hit = false;
+        let mut vanished = false;
+        for _ in 0..4 {
+            let evs = sim.step(DualInputFrame {
+                p1: PlayerInputFrame::NEUTRAL,
+                p2: PlayerInputFrame {
+                    guard_just_pressed: true,
+                    ..PlayerInputFrame::NEUTRAL
+                },
+            });
+            if evs
+                .iter()
+                .any(|e| matches!(e, CombatEvent::Vanished { .. }))
+            {
+                vanished = true;
+            }
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::HitLanded {
+                        defender: FighterSlot::P2,
+                        ..
+                    }
+                )
+            }) {
+                took_hit = true;
+                break;
+            }
+        }
+        assert!(!vanished);
+        assert!(
+            took_hit,
+            "dist={}, p1={:?}, p2={:?}, p2_ce={}",
+            sim.horizontal_distance(),
+            sim.p1().action,
+            sim.p2().action,
+            sim.p2().energy
+        );
+    }
+
+    #[test]
+    fn critical_flash_triggers_in_just_frame_window_and_activates_awakened_zone() {
+        let mut sim = close_range_duel();
+        // Enter ChargingHeavy (charge_ticks = 1), hold 19 more ticks -> charge_ticks = 20 (inside 20..=22).
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                heavy_just_pressed: true,
+                heavy_down: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        step_n(
+            &mut sim,
+            19,
+            DualInputFrame {
+                p1: PlayerInputFrame {
+                    heavy_down: true,
+                    ..PlayerInputFrame::NEUTRAL
+                },
+                p2: PlayerInputFrame::NEUTRAL,
+            },
+        );
+        // Release Heavy on tick 20 -> Critical Flash!
+        let mut flashed = false;
+        for _ in 0..25 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::CriticalFlash {
+                        attacker: FighterSlot::P1,
+                        damage: CRITICAL_FLASH_DAMAGE,
+                        ..
+                    }
+                )
+            }) {
+                flashed = true;
+                break;
+            }
+        }
+        assert!(flashed);
+        assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - CRITICAL_FLASH_DAMAGE);
+        assert_eq!(sim.p1().awakened_ticks, AWAKENED_DURATION_TICKS);
+        assert!(sim.p1().energy > STARTING_ENERGY);
+    }
+
+    #[test]
+    fn awakened_zone_discounts_technique_cost_and_boosts_energy_gain() {
+        assert_eq!(effective_energy_cost(200, false), 200);
+        assert_eq!(effective_energy_cost(200, true), 160);
+        assert_eq!(scale_energy_gain(40, false), 40);
+        assert_eq!(scale_energy_gain(40, true), 50);
+    }
+
+    #[test]
+    fn brawler_divergent_palm_plants_delayed_echo_that_detonates_after_12_ticks() {
+        let mut sim = close_range_with(
+            FighterArchetype::VesselBrawler,
+            FighterArchetype::ArcaneZoner,
+        );
+        let evs = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        assert!(evs.iter().any(|e| {
+            matches!(
+                e,
+                CombatEvent::TechniqueUsed {
+                    move_id: MoveId::DivergentPalm,
+                    energy_spent: 200,
+                    ..
+                }
+            )
+        }));
+        assert_eq!(sim.p1().energy, STARTING_ENERGY - 200);
+
+        let mut detonated = false;
+        for _ in 0..45 {
+            let step_evs = sim.step(DualInputFrame::NEUTRAL);
+            if step_evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::DelayedDetonation {
+                        attacker: FighterSlot::P1,
+                        defender: FighterSlot::P2,
+                        damage: ECHO_DAMAGE,
+                        blocked: false,
+                    }
+                )
+            }) {
+                detonated = true;
+                break;
+            }
+        }
+        assert!(detonated);
+        assert_eq!(sim.p2().hp, DEFAULT_MAX_HP - (50 + ECHO_DAMAGE));
+    }
+
+    #[test]
+    fn brawler_shockwave_slam_armors_through_jab_and_hits_radially() {
+        let mut sim = close_range_with(
+            FighterArchetype::VesselBrawler,
+            FighterArchetype::VesselBrawler,
+        );
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                heavy_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        assert_eq!(current_move(sim.p1()), Some(MoveId::ShockwaveSlam));
+
+        // P2 jabs P1 during ShockwaveSlam startup armor window.
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame::NEUTRAL,
+            p2: PlayerInputFrame {
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+        });
+        let mut p1_still_armored = false;
+        let mut slam_hit = false;
+        for _ in 0..25 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::HitLanded {
+                        attacker: FighterSlot::P2,
+                        defender: FighterSlot::P1,
+                        ..
+                    }
+                )
+            }) {
+                assert_eq!(current_move(sim.p1()), Some(MoveId::ShockwaveSlam));
+                p1_still_armored = true;
+            }
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::HitLanded {
+                        attacker: FighterSlot::P1,
+                        move_id: MoveId::ShockwaveSlam,
+                        ..
+                    }
+                )
+            }) {
+                slam_hit = true;
+                break;
+            }
+        }
+        assert!(p1_still_armored);
+        assert!(slam_hit);
+        assert!(sim.p1().hp > DEFAULT_MAX_HP - 45);
+    }
+
+    #[test]
+    fn zoner_gravity_pull_orb_spawns_projectile_and_pulls_distant_target_closer() {
+        let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(
+            FighterArchetype::ArcaneZoner,
+            FighterArchetype::VesselBrawler,
+        );
+        let initial_dist = sim.horizontal_distance();
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        assert_eq!(current_move(sim.p1()), Some(MoveId::GravityPullOrb));
+
+        let mut spawned = false;
+        let mut pulled_hit = false;
+        for _ in 0..60 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if !sim.projectiles().is_empty() {
+                spawned = true;
+            }
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::HitLanded {
+                        move_id: MoveId::GravityPullOrb,
+                        ..
+                    }
+                )
+            }) {
+                pulled_hit = true;
+            }
+        }
+        assert!(spawned);
+        assert!(pulled_hit);
+        assert!(sim.horizontal_distance() < initial_dist - 1.5);
+    }
+
+    #[test]
+    fn zoner_repulsor_blast_knocks_back_and_triggers_arena_wall_slam() {
+        let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(
+            FighterArchetype::ArcaneZoner,
+            FighterArchetype::VesselBrawler,
+        );
+        // Back P2 up near the arena wall first.
+        step_n(
+            &mut sim,
+            180,
+            DualInputFrame {
+                p1: PlayerInputFrame::NEUTRAL,
+                p2: PlayerInputFrame {
+                    movement: LockOnMoveInput {
+                        forward: -1.0,
+                        strafe: 0.0,
+                    },
+                    ..PlayerInputFrame::NEUTRAL
+                },
+            },
+        );
+        // Close P1 slightly with walk so projectile reaches wall-adjacent P2 fast.
+        step_n(&mut sim, 60, p1_move(1.0, 0.0));
+        // Fire RepulsorBlast.
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                heavy_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        let mut wall_slammed = false;
+        for _ in 0..90 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if evs.iter().any(|e| {
+                matches!(
+                    e,
+                    CombatEvent::WallSlam {
+                        victim: FighterSlot::P2,
+                        damage: WALL_SLAM_BONUS_DAMAGE
+                    }
+                )
+            }) {
+                wall_slammed = true;
+                break;
+            }
+        }
+        assert!(wall_slammed);
+    }
+
+    #[test]
+    fn opposing_projectiles_clash_and_annihilate_in_midair() {
+        let mut sim = ArenaSimulation::default_duel();
+        sim.set_archetypes(FighterArchetype::ArcaneZoner, FighterArchetype::ArcaneZoner);
+        let both_orb = DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame {
+                charge_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+        };
+        let _ = sim.step(both_orb);
+        let mut clashed = false;
+        for _ in 0..45 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if evs.contains(&CombatEvent::Clashed) {
+                clashed = true;
+                break;
+            }
+        }
+        assert!(clashed);
+        assert!(sim.projectiles().is_empty());
+        assert_eq!(sim.p1().hp, DEFAULT_MAX_HP);
+        assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
+    }
+
+    #[test]
+    fn rush_cancels_into_bt3_charge_plus_button_technique_on_hit() {
+        let mut sim = close_range_with(
+            FighterArchetype::VesselBrawler,
+            FighterArchetype::ArcaneZoner,
+        );
+        let _ = sim.step(p1_tap_light());
+        // Wait until Rush1 hits and exits hitstop.
+        for _ in 0..12 {
+            let evs = sim.step(DualInputFrame::NEUTRAL);
+            if evs
+                .iter()
+                .any(|e| matches!(e, CombatEvent::HitLanded { .. }))
+            {
+                break;
+            }
+        }
+        while sim.p1().hitstop_ticks > 0 {
+            let _ = sim.step(DualInputFrame::NEUTRAL);
+        }
+        // Cancel Rush1 directly into DivergentPalm via Charge + Light!
+        let _ = sim.step(DualInputFrame {
+            p1: PlayerInputFrame {
+                charge_down: true,
+                light_just_pressed: true,
+                ..PlayerInputFrame::NEUTRAL
+            },
+            p2: PlayerInputFrame::NEUTRAL,
+        });
+        assert_eq!(current_move(sim.p1()), Some(MoveId::DivergentPalm));
     }
 }

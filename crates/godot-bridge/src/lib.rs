@@ -5,7 +5,7 @@ use combat_core::{ArenaSimulation, CombatEvent, FighterSlot, PlayerInputFrame, S
 use godot::classes::{INode3D, Node3D};
 use godot::prelude::*;
 
-use crate::input_poller::{InputPoller, P2ControlMode};
+use crate::input_poller::{InputPoller, MatchupPreset, P2ControlMode};
 use crate::visuals::ArenaVisuals;
 
 struct CursedArenaExtension;
@@ -19,6 +19,7 @@ pub struct SimulationBridgeNode {
     sim: ArenaSimulation,
     input_poller: InputPoller,
     p2_mode: P2ControlMode,
+    matchup: MatchupPreset,
     paused: bool,
     last_event: String,
     visuals: Option<ArenaVisuals>,
@@ -32,6 +33,7 @@ impl INode3D for SimulationBridgeNode {
             sim: ArenaSimulation::default_duel(),
             input_poller: InputPoller::default(),
             p2_mode: P2ControlMode::DummyStand,
+            matchup: MatchupPreset::BrawlerVsZoner,
             paused: false,
             last_event: "Ready".to_owned(),
             visuals: None,
@@ -43,7 +45,13 @@ impl INode3D for SimulationBridgeNode {
         let cfg = *self.sim.config();
         let mut parent = self.base().clone();
         let mut visuals = ArenaVisuals::build_and_attach(&mut parent, &cfg);
-        visuals.sync(&self.sim, self.paused, self.p2_mode, &self.last_event);
+        visuals.sync(
+            &self.sim,
+            self.paused,
+            self.p2_mode,
+            self.matchup,
+            &self.last_event,
+        );
         self.visuals = Some(visuals);
     }
 
@@ -56,6 +64,12 @@ impl INode3D for SimulationBridgeNode {
         if polled.debug.cycle_p2_mode_just_pressed {
             self.p2_mode = self.p2_mode.next();
             self.last_event = format!("P2 mode -> {}", self.p2_mode.label());
+        }
+        if polled.debug.cycle_matchup_just_pressed {
+            self.matchup = self.matchup.next();
+            let (p1_arch, p2_arch) = self.matchup.archetypes();
+            self.sim.set_archetypes(p1_arch, p2_arch);
+            self.last_event = format!("Matchup -> {}", self.matchup.label());
         }
 
         match self.p2_mode {
@@ -80,7 +94,13 @@ impl INode3D for SimulationBridgeNode {
         }
 
         if let Some(visuals) = self.visuals.as_mut() {
-            visuals.sync(&self.sim, self.paused, self.p2_mode, &self.last_event);
+            visuals.sync(
+                &self.sim,
+                self.paused,
+                self.p2_mode,
+                self.matchup,
+                &self.last_event,
+            );
         }
     }
 }
@@ -118,6 +138,20 @@ fn format_event(event: CombatEvent) -> String {
                 format!("{} {}", slot_label(attacker), move_id.label())
             }
         }
+        CombatEvent::TechniqueUsed {
+            attacker,
+            move_id,
+            energy_spent,
+        } => format!(
+            "{} TECHNIQUE {} (-{energy_spent} CE)",
+            slot_label(attacker),
+            move_id.label()
+        ),
+        CombatEvent::InsufficientEnergy {
+            fighter,
+            required,
+            current,
+        } => format!("{} NO CE! ({current}/{required})", slot_label(fighter)),
         CombatEvent::HitLanded {
             attacker,
             move_id,
@@ -138,6 +172,27 @@ fn format_event(event: CombatEvent) -> String {
                     move_id.label()
                 )
             }
+        }
+        CombatEvent::CriticalFlash {
+            attacker, damage, ..
+        } => format!(
+            "{} CRITICAL FLASH!! (-{damage} HP, ZONE ON!)",
+            slot_label(attacker)
+        ),
+        CombatEvent::DelayedDetonation {
+            attacker,
+            damage,
+            blocked,
+            ..
+        } => {
+            if blocked {
+                format!("{} ECHO CHIP (-{damage} HP)", slot_label(attacker))
+            } else {
+                format!("{} DELAYED ECHO! (-{damage} HP)", slot_label(attacker))
+            }
+        }
+        CombatEvent::WallSlam { victim, damage } => {
+            format!("WALL SLAM on {}! (-{damage} HP)", slot_label(victim))
         }
         CombatEvent::AttackBlocked {
             attacker, move_id, ..

@@ -12,13 +12,15 @@ pub enum AttackContact {
     HitConfirmed,
 }
 
-/// Qualitative hitstun reaction state for visual feedback and landing transitions.
+/// Qualitative hitstun reaction state for visual feedback and landing/wall transitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HitstunKind {
     Light,
     HeavyKnockback,
     Launched,
+    Pulled,
     MeteorSlam,
+    WallSlammed,
 }
 
 /// Unified exhaustive fighter action state machine.
@@ -26,6 +28,9 @@ pub enum HitstunKind {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ActionState {
     Locomotion(LocomotionState),
+    ChargingEnergy {
+        ticks_held: u16,
+    },
     ChargingHeavy {
         move_id: MoveId,
         charge_ticks: u16,
@@ -34,6 +39,7 @@ pub enum ActionState {
         move_id: MoveId,
         tick: u16,
         charged: bool,
+        critical_flash: bool,
         contact: AttackContact,
     },
     Guarding {
@@ -109,7 +115,7 @@ impl ActionState {
                 | LocomotionState::HomingDash { ticks_left }
                 | LocomotionState::DashRecovery { ticks_left },
             ) => ticks_left,
-            Self::ChargingHeavy { .. } => 1,
+            Self::ChargingEnergy { .. } | Self::ChargingHeavy { .. } => 1,
             Self::Attacking { move_id, tick, .. } => {
                 move_spec(move_id).total_ticks().saturating_sub(tick)
             }
@@ -153,12 +159,37 @@ pub enum CombatEvent {
         move_id: MoveId,
         charged: bool,
     },
+    TechniqueUsed {
+        attacker: FighterSlot,
+        move_id: MoveId,
+        energy_spent: u16,
+    },
+    InsufficientEnergy {
+        fighter: FighterSlot,
+        required: u16,
+        current: u16,
+    },
     HitLanded {
         attacker: FighterSlot,
         defender: FighterSlot,
         move_id: MoveId,
         damage: u16,
         guard_broken: bool,
+    },
+    CriticalFlash {
+        attacker: FighterSlot,
+        defender: FighterSlot,
+        damage: u16,
+    },
+    DelayedDetonation {
+        attacker: FighterSlot,
+        defender: FighterSlot,
+        damage: u16,
+        blocked: bool,
+    },
+    WallSlam {
+        victim: FighterSlot,
+        damage: u16,
     },
     AttackBlocked {
         attacker: FighterSlot,
@@ -175,7 +206,7 @@ pub enum CombatEvent {
 /// Zero-allocation fixed-capacity event buffer returned from `ArenaSimulation::step`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CombatEvents {
-    items: [Option<CombatEvent>; 6],
+    items: [Option<CombatEvent>; 8],
     len: usize,
 }
 
