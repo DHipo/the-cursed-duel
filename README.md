@@ -14,13 +14,22 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design contract.
 
 ## Development Roadmap
 
-1. **Stage 1.1 — Grounded 3D Arena & Lock-On Camera (Greybox)**
-   Movement, sidestep, dash, and lock-on camera with capsules and arena boundaries.
-2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)**
-   60 Hz fixed tick, input buffer, Rush/Smash branching strings, guard, vanish, hitstop, hitboxes/hurtboxes debug view, and frame meter.
+1. **Stage 1.1 — Grounded 3D Arena & Lock-On Camera (Greybox)** ✅
+   Lock-on movement, orbital strafe, single-button BT3 dash/sidestep, jump/air drift, symmetric pushboxes, circular arena clamping, wall-aware over-the-shoulder camera, procedural greybox visuals, and live telemetry/frame-stepper HUD.
+2. **Stage 1.2 — Mirror Combat Skeleton (BT3-style Inputs)** *(next)*
+   Input ring buffer, Rush/Smash branching strings, guard, vanish, hitstop, hitboxes/hurtboxes debug view, and frame meter.
 3. **Stage 1.3 — Energy System & 2 Asymmetric Kits**
    Resource economy, special techniques, and timing-based critical strikes.
 4. **Stage 2+ — Character Select, Start Menu, Audio & Polish**
+
+### Stage 1.1 Greybox Controls
+
+| Actor | Move (Lock-On Relative) | Jump | Dash / Directional Step |
+| :--- | :--- | :--- | :--- |
+| **P1** | `WASD` / Pad 0 Left Stick | `Space` / Pad 0 `A` | `Shift` / Pad 0 `B` or `RB` |
+| **P2** | `Arrows` or `IJKL` / Pad 1 Left Stick | `Enter` or `U` / Pad 1 `A` | `O` / Pad 1 `B` or `RB` |
+
+Lab hotkeys: `F1` toggle pause, `.` advance **1 exact tick (1/60s)**, `R` reset arena.
 
 ## Local Setup
 
