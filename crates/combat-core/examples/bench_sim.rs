@@ -14,10 +14,8 @@ const TICKS_PER_MATCH: u32 = 20_000;
 fn main() {
     let started = Instant::now();
     for seed in 1..=MATCHES {
-        let mut game = MatchSimulation::new(
-            FighterArchetype::VesselBrawler,
-            FighterArchetype::ArcaneZoner,
-        );
+        let mut game =
+            MatchSimulation::new(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
         let mut p1 = AiBrain::new(AiLevel::Hard, seed);
         let mut p2 = AiBrain::new(AiLevel::Hard, seed + MATCHES);
         for _ in 0..TICKS_PER_MATCH {
@@ -35,10 +33,7 @@ fn main() {
     let nanos = started.elapsed().as_secs_f64() * 1e9 / f64::from(ticks);
     println!("{ticks} ticks, {nanos:.0} ns per tick");
 
-    let game = MatchSimulation::new(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    );
+    let game = MatchSimulation::new(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner);
     let copies = 1_000_000_u32;
     let started = Instant::now();
     for _ in 0..copies {

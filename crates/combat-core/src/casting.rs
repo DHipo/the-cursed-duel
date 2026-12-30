@@ -1,4 +1,4 @@
-use crate::archetype::FighterArchetype;
+use crate::fighters::FighterArchetype;
 
 /// Ticks spent casting a technique from neutral (600 ms) before its own startup begins.
 pub const CAST_TICKS: u16 = 36;
@@ -38,6 +38,12 @@ impl BoostKeys {
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    /// Returns `true` when exactly one boost key is set.
+    #[must_use]
+    pub const fn is_single(self) -> bool {
+        self.0.count_ones() == 1
     }
 
     #[must_use]

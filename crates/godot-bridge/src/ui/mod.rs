@@ -1,0 +1,11 @@
+pub mod contract;
+pub mod controls;
+pub mod fighter_panel;
+pub mod hud;
+pub mod lab;
+pub mod match_over;
+pub mod menu;
+pub mod model;
+pub mod pause;
+pub mod select;
+pub mod text;

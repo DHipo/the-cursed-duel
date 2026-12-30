@@ -2,15 +2,22 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::archetype::{VANISH_ENERGY_COST, effective_energy_cost};
 use crate::combat::{ActionState, CombatEvent, CombatEvents};
 use crate::config::SimConfig;
+use crate::economy::VANISH_ENERGY_COST;
+use crate::effects::Capability;
 use crate::input::{FighterSlot, PlayerInputFrame};
 use crate::input_buffer::{ButtonMask, JUST_FRAME_VANISH_WINDOW};
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
 use crate::moves::{VANISH_COOLDOWN_TICKS, VANISH_DURATION_TICKS};
 
 const VANISH_BEHIND_DISTANCE: f32 = 1.35;
+
+fn can_vanish(defender: &FighterState) -> bool {
+    defender.can(Capability::Vanish)
+        && !defender.is_knocked_out()
+        && defender.vanish_cooldown_ticks == 0
+}
 
 pub(super) fn try_stun_cancel_vanish(
     slot: FighterSlot,
@@ -27,13 +34,12 @@ pub(super) fn try_stun_cancel_vanish(
             blockstun_ticks: 1..
         } | ActionState::Hitstun { .. }
     );
-    let cost = effective_energy_cost(VANISH_ENERGY_COST, defender.awakened_ticks > 0);
     if in_stun_cancelable_state
-        && !defender.is_knocked_out()
+        && can_vanish(defender)
         && input.guard_down
         && input.dash_just_pressed
-        && defender.vanish_cooldown_ticks == 0
     {
+        let cost = defender.energy_cost(VANISH_ENERGY_COST);
         if defender.energy >= cost {
             defender.energy -= cost;
             execute_vanish(slot, defender, attacker_pos, attacker_fwd, cfg, events);
@@ -57,10 +63,11 @@ pub(super) fn try_just_frame_vanish(
     cfg: &SimConfig,
     events: &mut CombatEvents,
 ) -> bool {
-    let cost = effective_energy_cost(VANISH_ENERGY_COST, defender.awakened_ticks > 0);
-    if defender.is_knocked_out()
-        || defender.vanish_cooldown_ticks > 0
-        || defender.energy < cost
+    if !can_vanish(defender) {
+        return false;
+    }
+    let cost = defender.energy_cost(VANISH_ENERGY_COST);
+    if defender.energy < cost
         || defender
             .input_buffer
             .consume_press(

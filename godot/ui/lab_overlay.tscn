@@ -1,0 +1,230 @@
+[gd_scene format=3]
+
+[node name="LabOverlay" type="PanelContainer"]
+visible = false
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_type_variation = &"LabPanel"
+
+[node name="LabVBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="TopRow" type="HBoxContainer" parent="LabVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+
+[node name="LabTickLabel" type="Label" parent="LabVBox/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(92, 0)
+layout_mode = 2
+theme_type_variation = &"LabHeaderLabel"
+text = "Tick 0"
+
+[node name="LabStateLabel" type="Label" parent="LabVBox/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(142, 0)
+layout_mode = 2
+theme_type_variation = &"LabStateRunning"
+text = "60 Hz"
+
+[node name="LabModeLabel" type="Label" parent="LabVBox/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_type_variation = &"LabHeaderLabel"
+text = "Rival: Muñeco quieto"
+
+[node name="LabDistanceLabel" type="Label" parent="LabVBox/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
+theme_type_variation = &"LabHeaderLabel"
+text = "Dist. 0.00 m"
+
+[node name="LabAdvantageLabel" type="Label" parent="LabVBox/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabAdvNone"
+text = "Ventaja: --"
+horizontal_alignment = 2
+
+[node name="EventRow" type="HBoxContainer" parent="LabVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="LabEventPrefix" type="Label" parent="LabVBox/EventRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "Evento:"
+
+[node name="LabEventLabel" type="Label" parent="LabVBox/EventRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabEventLabel"
+text = "Listo"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="P1Row" type="HBoxContainer" parent="LabVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="LabP1Name" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(178, 0)
+layout_mode = 2
+theme_type_variation = &"LabBodyLabel"
+text = "J1 · Brawler"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="LabP1Hp" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+theme_type_variation = &"LabBodyLabel"
+text = "HP 1000/1000"
+
+[node name="LabP1Energy" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+theme_type_variation = &"LabEnergyLabel"
+text = "EN 300/1000"
+
+[node name="LabP1Action" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabBodyLabel"
+text = "Neutro"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="LabP1Effects" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(108, 0)
+layout_mode = 2
+theme_type_variation = &"LabEffectLabel"
+horizontal_alignment = 2
+
+[node name="LabP1Cooldown" type="Label" parent="LabVBox/P1Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "Esq: 0f"
+horizontal_alignment = 2
+
+[node name="P2Row" type="HBoxContainer" parent="LabVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="LabP2Name" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(178, 0)
+layout_mode = 2
+theme_type_variation = &"LabBodyLabel"
+text = "J2 · Arcane Tactician"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="LabP2Hp" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+theme_type_variation = &"LabBodyLabel"
+text = "HP 1000/1000"
+
+[node name="LabP2Energy" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(106, 0)
+layout_mode = 2
+theme_type_variation = &"LabEnergyLabel"
+text = "EN 300/1000"
+
+[node name="LabP2Action" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"LabBodyLabel"
+text = "Neutro"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="LabP2Effects" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(108, 0)
+layout_mode = 2
+theme_type_variation = &"LabEffectLabel"
+horizontal_alignment = 2
+
+[node name="LabP2Cooldown" type="Label" parent="LabVBox/P2Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 0)
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "Esq: 0f"
+horizontal_alignment = 2
+
+[node name="TracksBox" type="VBoxContainer" parent="LabVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 3
+
+[node name="P1TrackRow" type="HBoxContainer" parent="LabVBox/TracksBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="P1TrackTag" type="Label" parent="LabVBox/TracksBox/P1TrackRow"]
+custom_minimum_size = Vector2(28, 0)
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "J1"
+
+[node name="LabP1Track" type="HBoxContainer" parent="LabVBox/TracksBox/P1TrackRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 1
+
+[node name="P2TrackRow" type="HBoxContainer" parent="LabVBox/TracksBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="P2TrackTag" type="Label" parent="LabVBox/TracksBox/P2TrackRow"]
+custom_minimum_size = Vector2(28, 0)
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "J2"
+
+[node name="LabP2Track" type="HBoxContainer" parent="LabVBox/TracksBox/P2TrackRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_constants/separation = 1
+
+[node name="LabLegendRow" type="HBoxContainer" parent="LabVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="LabKeysLabel" type="Label" parent="LabVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"LabMutedLabel"
+text = "F1 pausa  ·  . un tick  ·  F2 rival  ·  F3 personajes  ·  F4 reiniciar  ·  F5 ocultar"

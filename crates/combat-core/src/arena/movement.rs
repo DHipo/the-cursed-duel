@@ -5,9 +5,9 @@ use core::f32::consts::{PI, TAU};
 use glam::{Vec2, Vec3};
 
 use crate::DT_SECONDS;
-use crate::archetype::{WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD};
 use crate::combat::{ActionState, CombatEvent, CombatEvents, HitstunKind};
 use crate::config::FighterPhysicsConfig;
+use crate::economy::{WALL_SLAM_BONUS_DAMAGE, WALL_SLAM_SPEED_THRESHOLD};
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, LocomotionState, resolve_lock_on_xz};
 use crate::moves::{MoveMotion, move_spec};
@@ -40,7 +40,7 @@ pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, oppone
             stop_distance,
         } => {
             if spec.is_startup(tick) {
-                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+                rotate_startup_facing(fighter, opponent_pos, spec.turn_per_tick);
                 let step = speed * DT_SECONDS;
                 let dist_xz = Vec2::new(
                     opponent_pos.x - fighter.position.x,
@@ -65,7 +65,7 @@ pub(super) fn step_combat_motion_if_attacking(fighter: &mut FighterState, oppone
         }
         MoveMotion::Stationary => {
             if spec.is_startup(tick) {
-                rotate_startup_facing(fighter, opponent_pos, spec.startup_homing_deg_per_tick);
+                rotate_startup_facing(fighter, opponent_pos, spec.turn_per_tick);
             }
             fighter.velocity = Vec3::ZERO;
         }
@@ -163,7 +163,8 @@ pub(super) fn clamp_fighter_to_arena(
             ..
         } = fighter.action
     {
-        fighter.hp = fighter.hp.saturating_sub(WALL_SLAM_BONUS_DAMAGE);
+        let damage = fighter.incoming_damage(WALL_SLAM_BONUS_DAMAGE);
+        fighter.hp = fighter.hp.saturating_sub(damage);
         let bounce = Vec3::new(-normal.x * 2.5, 3.0, -normal.y * 2.5);
         fighter.velocity = bounce;
         fighter.action = ActionState::Hitstun {
@@ -173,7 +174,7 @@ pub(super) fn clamp_fighter_to_arena(
         };
         events.push(CombatEvent::WallSlam {
             victim: slot,
-            damage: WALL_SLAM_BONUS_DAMAGE,
+            damage,
         });
         return;
     }

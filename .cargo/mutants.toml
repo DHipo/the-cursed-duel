@@ -1,0 +1,1 @@
+examine_globs = ["crates/combat-core/src/**/*.rs"]

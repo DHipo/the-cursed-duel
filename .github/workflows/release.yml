@@ -111,19 +111,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/windows build/linux dist
-          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Windows Desktop" ../build/windows/the-jjk.exe
-          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Linux" ../build/linux/the-jjk.x86_64
+          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Windows Desktop" ../build/windows/the-cursed-duel.exe
+          "${RUNNER_TEMP}/godot/godot" --headless --path godot --export-release "Linux" ../build/linux/the-cursed-duel.x86_64
 
       - name: Package release archives
         run: |
           set -euo pipefail
-          (cd build/windows && zip -r ../../dist/the-jjk-windows-x86_64.zip .)
-          (cd build/linux && zip -r ../../dist/the-jjk-linux-x86_64.zip .)
+          (cd build/windows && zip -r ../../dist/the-cursed-duel-windows-x86_64.zip .)
+          (cd build/linux && zip -r ../../dist/the-cursed-duel-linux-x86_64.zip .)
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: the-jjk-builds
+          name: the-cursed-duel-builds
           path: dist/*.zip
           if-no-files-found: error
 

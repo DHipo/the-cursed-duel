@@ -1,22 +1,16 @@
-use std::fmt::Write as _;
-
 use combat_core::{
-    ActionState, ArenaSimulation, DEFAULT_MAX_HP, FighterState, FrameStateKind, LocomotionState,
-    MAX_ACTIVE_PROJECTILES, MAX_ENERGY, MatchSimulation, Projectile, ProjectileKind, SIMULATION_HZ,
-    SimConfig, StepDirection, move_spec,
+    ActionState, ArenaSimulation, Consequence, FighterState, LocomotionState,
+    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileShape, ProjectileSpec, Reaction, SimConfig,
+    move_spec,
 };
 use godot::classes::base_material_3d::Transparency;
 use godot::classes::environment::BgMode;
-use godot::classes::text_server::AutowrapMode;
 use godot::classes::{
-    BoxMesh, Camera3D, CanvasLayer, CapsuleMesh, CylinderMesh, DirectionalLight3D, Environment,
-    Material, Mesh, MeshInstance3D, Node, Node3D, ProceduralSkyMaterial, RichTextLabel, Sky,
-    SphereMesh, StandardMaterial3D, TorusMesh, WorldEnvironment,
+    BoxMesh, Camera3D, CapsuleMesh, CylinderMesh, DirectionalLight3D, Environment, Material, Mesh,
+    MeshInstance3D, Node, Node3D, ProceduralSkyMaterial, Sky, SphereMesh, StandardMaterial3D,
+    TorusMesh, WorldEnvironment,
 };
 use godot::prelude::*;
-
-use crate::hud_bars::{HUD_BARS_BOTTOM, HudBars};
-use crate::input_poller::{MatchupPreset, P2ControlMode, boost_key_label};
 
 /// Longest step a node can take in one tick and still be interpolated. The fastest thing in the
 /// arena covers 0.42 m per tick.
@@ -73,23 +67,21 @@ struct FighterVisual {
 
 struct ProjectileVisual {
     mover: Mover,
-    /// Kind and radius the mesh was last built for.
-    shown_shape: Option<(ProjectileKind, f32)>,
+    /// Shape, color, and radius the mesh was last built for.
+    shown_shape: Option<(ProjectileShape, Color, f32)>,
     node: Gd<MeshInstance3D>,
     sphere: Gd<SphereMesh>,
     slab: Gd<BoxMesh>,
     material: Gd<StandardMaterial3D>,
 }
 
-/// Procedural greybox visual shell + combat oscilloscope HUD driven by `ArenaSimulation`.
+/// Procedural greybox 3D arena shell driven by `ArenaSimulation`.
 pub struct ArenaVisuals {
     p1: FighterVisual,
     p2: FighterVisual,
     projectiles: [ProjectileVisual; MAX_ACTIVE_PROJECTILES],
     camera: Gd<Camera3D>,
     shown_eye: Option<Vector3>,
-    hud_bars: HudBars,
-    lab_label: Gd<RichTextLabel>,
 }
 
 impl ArenaVisuals {
@@ -132,41 +124,16 @@ impl ArenaVisuals {
         camera.set_current(true);
         parent.add_child(&camera.clone().upcast::<Node>());
 
-        let mut canvas = CanvasLayer::new_alloc();
-        let hud_bars = HudBars::build_and_attach(&mut canvas);
-        let mut lab_label = RichTextLabel::new_alloc();
-        lab_label.set_position(Vector2::new(16.0, HUD_BARS_BOTTOM));
-        lab_label.set_size(Vector2::new(1220.0, 340.0));
-        lab_label.set_use_bbcode(true);
-        lab_label.set_autowrap_mode(AutowrapMode::OFF);
-        lab_label.set_fit_content(true);
-        lab_label.set_scroll_active(false);
-        lab_label.add_theme_font_size_override("normal_font_size", 14);
-        lab_label.add_theme_color_override("default_color", Color::from_rgb(0.96, 0.97, 0.99));
-        canvas.add_child(&lab_label.clone().upcast::<Node>());
-        parent.add_child(&canvas.upcast::<Node>());
-
         Self {
             p1,
             p2,
             projectiles,
             camera,
             shown_eye: None,
-            hud_bars,
-            lab_label,
         }
     }
 
-    pub fn sync(
-        &mut self,
-        game: &MatchSimulation,
-        paused: bool,
-        p2_mode: P2ControlMode,
-        matchup: MatchupPreset,
-        last_event: &str,
-    ) {
-        let sim = game.arena();
-        self.hud_bars.sync(game);
+    pub fn sync(&mut self, sim: &ArenaSimulation) {
         sync_fighter(&mut self.p1, sim.p1());
         sync_fighter(&mut self.p2, sim.p2());
 
@@ -185,89 +152,6 @@ impl ArenaVisuals {
             }
             self.shown_eye = Some(eye);
         }
-
-        if self.lab_label.is_visible() {
-            let text = lab_text(sim, paused, p2_mode, matchup, last_event);
-            self.lab_label.set_text(&text);
-        }
-    }
-
-    /// Shows or hides the frame-data text without touching the bars.
-    pub fn toggle_lab_text(&mut self) {
-        let visible = self.lab_label.is_visible();
-        self.lab_label.set_visible(!visible);
-    }
-}
-
-fn lab_text(
-    sim: &ArenaSimulation,
-    paused: bool,
-    p2_mode: P2ControlMode,
-    matchup: MatchupPreset,
-    last_event: &str,
-) -> String {
-    let mode_str = if paused {
-        "[color=#ffcf5c]PAUSED (. = step 1f)[/color]"
-    } else {
-        "[color=#7ee787]RUNNING 60 Hz[/color]"
-    };
-    let adv_str = match sim.frame_meter().p1_advantage {
-        Some(v) if v > 0 => format!("[color=#4ade80]+{v}[/color]"),
-        Some(v) if v < 0 => format!("[color=#f87171]{v}[/color]"),
-        Some(_) => "[color=#e5e7eb]0[/color]".to_owned(),
-        None => "[color=#9ca3af]--[/color]".to_owned(),
-    };
-
-    let p1_track = render_frame_track(&sim.frame_meter().p1.ordered());
-    let p2_track = render_frame_track(&sim.frame_meter().p2.ordered());
-
-    format!(
-        "[b]LAB[/b]\n\
-             Tick: {} | {} | [F2] {} | [F3] [b]{}[/b] | Dist: {:.2}m | P1 Adv: {}\n\
-             Last Event: [color=#fde68a]{}[/color]\n\
-             P1 [{}] HP {:>4}/{} | CE [color=#38bdf8]{:>4}/{}[/color]{} | {:<20} | V-CD: {:>2}f\n\
-             P2 [{}] HP {:>4}/{} | CE [color=#38bdf8]{:>4}/{}[/color]{} | {:<20} | V-CD: {:>2}f\n\
-             \n\
-             FM P1: {}\n\
-             FM P2: {}\n\
-             [color=#facc15]■[/color]Start [color=#ef4444]■[/color]Active [color=#22c55e]■[/color]Cancel [color=#3b82f6]■[/color]Recov [color=#fb923c]■[/color]Cast/Charge [color=#a855f7]■[/color]Block [color=#ec4899]■[/color]Stun [color=#ffffff]■[/color]Hitstop [color=#22d3ee]■[/color]Invuln\n\
-             P1: WASD | Space Jump | Shift Dash | J Light | K Heavy (release at [color=#fb7185]BLACK[/color] = Flash) | L/E Guard/Vanish | Hold C + J/K (or clicks) Technique, then boost: Tactician Q>T, Brawler X>G\n\
-             FLASH: press attack once more right as a normal hit lands\n\
-             P2(Manual): Arrows | Enter Jump | \\/O Dash | 7/N1 L | 8/N2 H | 9/N3 Guard | 0/N4 Technique (boost I>Y / P>U) | Lab: F1 Pause · . Step · F2 P2 · F3 Kits · F4 Restart · F5 Hide text",
-        sim.tick().0,
-        mode_str,
-        p2_mode.label(),
-        matchup.label(),
-        sim.horizontal_distance(),
-        adv_str,
-        last_event,
-        sim.p1().archetype.label(),
-        sim.p1().hp,
-        DEFAULT_MAX_HP,
-        sim.p1().energy,
-        MAX_ENERGY,
-        format_zone_badge(sim.p1().awakened_ticks),
-        format_action(sim.p1()),
-        sim.p1().vanish_cooldown_ticks,
-        sim.p2().archetype.label(),
-        sim.p2().hp,
-        DEFAULT_MAX_HP,
-        sim.p2().energy,
-        MAX_ENERGY,
-        format_zone_badge(sim.p2().awakened_ticks),
-        format_action(sim.p2()),
-        sim.p2().vanish_cooldown_ticks,
-        p1_track,
-        p2_track,
-    )
-}
-
-fn format_zone_badge(awakened_ticks: u16) -> String {
-    if awakened_ticks == 0 {
-        String::new()
-    } else {
-        let secs = f32::from(awakened_ticks) / f32::from(SIMULATION_HZ);
-        format!(" [color=#fb7185][b][ZONE {secs:.1}s][/b][/color]")
     }
 }
 
@@ -394,34 +278,45 @@ fn build_fighter_visual(
     }
 }
 
-/// Placeholder shapes: spheres for the Tactician, a flat slab for the Brawler.
+/// Placeholder color derived from what the projectile does: pulls green, plants violet, else amber.
+fn projectile_color(spec: &ProjectileSpec) -> Color {
+    let pulls = matches!(spec.on_hit.reaction, Reaction::Stun { push, .. } if push < 0.0);
+    let plants = spec
+        .on_hit
+        .then
+        .iter()
+        .any(|c| matches!(c, Consequence::Plant { .. }));
+    if pulls {
+        Color::from_rgba(0.25, 0.85, 0.40, 0.90)
+    } else if plants {
+        Color::from_rgba(0.60, 0.35, 0.95, 0.90)
+    } else {
+        Color::from_rgba(1.00, 0.72, 0.15, 0.90)
+    }
+}
+
+/// Placeholder mesh comes from `ProjectileShape`; color comes from projectile behavior.
 fn sync_projectile(visual: &mut ProjectileVisual, projectile: Option<Projectile>) {
     let Some(projectile) = projectile else {
         visual.mover.hide();
         return;
     };
-    let Projectile { kind, radius, .. } = projectile;
-    if visual.shown_shape != Some((kind, radius)) {
-        visual.shown_shape = Some((kind, radius));
-        let (color, mesh) = match kind {
-            ProjectileKind::GravityPull | ProjectileKind::Repulsor => {
+    let Projectile { spec, radius, .. } = projectile;
+    let color = projectile_color(spec);
+    let shape = spec.shape;
+    if visual.shown_shape != Some((shape, color, radius)) {
+        visual.shown_shape = Some((shape, color, radius));
+        let mesh = match shape {
+            ProjectileShape::Orb => {
                 visual.sphere.set_radius(radius);
                 visual.sphere.set_height(radius * 2.0);
-                let color = if kind == ProjectileKind::GravityPull {
-                    Color::from_rgba(0.25, 0.85, 0.40, 0.90)
-                } else {
-                    Color::from_rgba(1.00, 0.72, 0.15, 0.90)
-                };
-                (color, visual.sphere.clone().upcast::<Mesh>())
+                visual.sphere.clone().upcast::<Mesh>()
             }
-            ProjectileKind::EchoSlab => {
+            ProjectileShape::Slab => {
                 visual
                     .slab
                     .set_size(Vector3::new(radius * 2.0, radius * 0.6, radius * 1.2));
-                (
-                    Color::from_rgba(0.60, 0.35, 0.95, 0.90),
-                    visual.slab.clone().upcast::<Mesh>(),
-                )
+                visual.slab.clone().upcast::<Mesh>()
             }
         };
         visual.node.set_mesh(&mesh);
@@ -450,7 +345,7 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
     } else {
         match state.action {
             ActionState::Locomotion(LocomotionState::GroundedFree) => {
-                if state.pending_echo.is_some() {
+                if state.has_planted_impact() {
                     Color::from_rgb(1.00, 0.62, 0.18)
                 } else {
                     visual.base_color
@@ -470,9 +365,8 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             }
             ActionState::Casting { .. } => Color::from_rgb(0.85, 0.80, 0.55),
             ActionState::ChargingHeavy { charge_ticks, .. } => {
-                // Visual cue: capsule snaps black/crimson during exact Just-Frame Critical Flash window!
-                if state.archetype.is_critical_flash_charge(charge_ticks) {
-                    Color::from_rgb(0.08, 0.02, 0.05)
+                if state.archetype.is_perfect_hit_charge(charge_ticks) {
+                    Color::from_rgb(0.80, 0.25, 1.00)
                 } else {
                     Color::from_rgb(1.00, 0.55, 0.08)
                 }
@@ -480,11 +374,11 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             ActionState::Attacking {
                 move_id,
                 tick,
-                critical_flash,
+                perfect_hit,
                 ..
             } => {
-                if critical_flash {
-                    Color::from_rgb(0.10, 0.01, 0.04)
+                if perfect_hit {
+                    Color::from_rgb(0.62, 0.12, 0.95)
                 } else if state.has_open_cancel_window() {
                     Color::from_rgb(0.15, 0.92, 0.42)
                 } else {
@@ -501,7 +395,7 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
             ActionState::Guarding { .. } => Color::from_rgb(0.65, 0.30, 0.92),
             ActionState::Vanish { .. } => Color::from_rgb(0.75, 0.98, 1.00),
             ActionState::Hitstun { .. } => {
-                if state.pending_echo.is_some() {
+                if state.has_planted_impact() {
                     Color::from_rgb(1.00, 0.48, 0.14)
                 } else {
                     Color::from_rgb(0.95, 0.22, 0.72)
@@ -529,83 +423,62 @@ fn sync_fighter(visual: &mut FighterVisual, state: &FighterState) {
     }
 }
 
-fn render_frame_track(cells: &[FrameStateKind]) -> String {
-    let mut out = String::with_capacity(cells.len() * 26);
-    for state in cells {
-        let (hex, ch) = match state {
-            FrameStateKind::Neutral => ("4b5563", "·"),
-            FrameStateKind::Movement => ("38bdf8", "■"),
-            FrameStateKind::Charge => ("fb923c", "■"),
-            FrameStateKind::Startup => ("facc15", "■"),
-            FrameStateKind::Active => ("ef4444", "■"),
-            FrameStateKind::CancelWindow => ("22c55e", "■"),
-            FrameStateKind::Recovery => ("3b82f6", "■"),
-            FrameStateKind::Guard => ("c084fc", "■"),
-            FrameStateKind::Blockstun => ("9333ea", "■"),
-            FrameStateKind::Hitstun => ("ec4899", "■"),
-            FrameStateKind::Invulnerable => ("22d3ee", "■"),
-            FrameStateKind::Hitstop => ("ffffff", "■"),
-        };
-        let _ = write!(out, "[color=#{hex}]{ch}[/color]");
-    }
-    out
-}
-
-fn format_action(fighter: &FighterState) -> String {
-    match fighter.action {
-        ActionState::Locomotion(LocomotionState::GroundedFree) => "Neutral".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Left,
-            ..
-        }) => "Sidestep(L)".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Right,
-            ..
-        }) => "Sidestep(R)".to_owned(),
-        ActionState::Locomotion(LocomotionState::Sidestep {
-            dir: StepDirection::Back,
-            ..
-        }) => "Backstep".to_owned(),
-        ActionState::Locomotion(LocomotionState::HomingDash { .. }) => "HomingDash".to_owned(),
-        ActionState::Locomotion(LocomotionState::DashRecovery { .. }) => "DashRecov".to_owned(),
-        ActionState::Locomotion(LocomotionState::Airborne { .. }) => "Airborne".to_owned(),
-        ActionState::Casting {
-            move_id,
-            tick,
-            progress,
-        } => {
-            let prompt = fighter
-                .expected_boost()
-                .map_or("", |key| boost_key_label(key));
-            format!(
-                "Cast {} {tick}f {} [b]{prompt}[/b]",
-                move_id.label(),
-                progress.power.label()
-            )
-        }
-        ActionState::ChargingHeavy {
-            move_id,
-            charge_ticks,
-        } => format!("Charge {}({}f)", move_id.label(), charge_ticks),
-        ActionState::Attacking {
-            move_id,
-            tick,
-            critical_flash: true,
-            ..
-        } => format!("FLASH! {} f{}", move_id.label(), tick),
-        ActionState::Attacking { move_id, tick, .. } => format!("{} f{}", move_id.label(), tick),
-        ActionState::Guarding { blockstun_ticks: 0 } => "Guard".to_owned(),
-        ActionState::Guarding { blockstun_ticks } => format!("Blockstun({blockstun_ticks}f)"),
-        ActionState::Vanish { ticks_left } => format!("Vanish({ticks_left}f)"),
-        ActionState::Hitstun { ticks_left, .. } => format!("Hitstun({ticks_left}f)"),
-        ActionState::Knockdown { ticks_left } => format!("Knockdown({ticks_left}f)"),
-        ActionState::KnockedOut => "KO".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projectile_color_comes_from_behavior_not_names() {
+        use combat_core::{HitstunKind, Impact};
+
+        static PULL_IMPACT: Impact = Impact {
+            reaction: Reaction::Stun {
+                kind: HitstunKind::Pulled,
+                ticks: 20,
+                push: -10.0,
+                lift: 1.0,
+            },
+            ..Impact::DEFAULT
+        };
+        static DETONATION: Impact = Impact::DEFAULT;
+        static PLANT_IMPACT: Impact = Impact {
+            then: &[Consequence::Plant {
+                after: 10,
+                impact: &DETONATION,
+            }],
+            ..Impact::DEFAULT
+        };
+        static PLAIN_IMPACT: Impact = Impact {
+            reaction: Reaction::Stun {
+                kind: HitstunKind::HeavyKnockback,
+                ticks: 20,
+                push: 12.0,
+                lift: 2.0,
+            },
+            ..Impact::DEFAULT
+        };
+
+        let make = |on_hit: &'static Impact| ProjectileSpec {
+            shape: ProjectileShape::Orb,
+            speed: 15.0,
+            homing_deg_per_tick: 0.0,
+            radius: 0.5,
+            lifetime_ticks: 30,
+            on_hit,
+        };
+        assert_eq!(
+            projectile_color(&make(&PULL_IMPACT)),
+            Color::from_rgba(0.25, 0.85, 0.40, 0.90)
+        );
+        assert_eq!(
+            projectile_color(&make(&PLANT_IMPACT)),
+            Color::from_rgba(0.60, 0.35, 0.95, 0.90)
+        );
+        assert_eq!(
+            projectile_color(&make(&PLAIN_IMPACT)),
+            Color::from_rgba(1.00, 0.72, 0.15, 0.90)
+        );
+    }
 
     #[test]
     fn only_jumps_no_fighter_could_run_count_as_teleports() {

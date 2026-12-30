@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[node name="ControlsColumn" type="PanelContainer"]
+custom_minimum_size = Vector2(450, 0)
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_type_variation = &"ControlsColumnPanel"
+
+[node name="ColumnVBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="ColumnHeader" type="Label" parent="ColumnVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ControlsColumnHeader"
+text = "J1 · Brawler"
+
+[node name="BasicRows" type="VBoxContainer" parent="ColumnVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="TechniquesHeader" type="Label" parent="ColumnVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ControlsSectionHeader"
+text = "Técnicas"
+
+[node name="TechniqueRows" type="VBoxContainer" parent="ColumnVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="BoostRow" type="HBoxContainer" parent="ColumnVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="BoostActionLabel" type="Label" parent="ColumnVBox/BoostRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"ControlBoostActionLabel"
+text = "Potenciar técnica"
+
+[node name="BoostKeysLabel" type="Label" parent="ColumnVBox/BoostRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ControlBoostKeysLabel"
+text = "X → G"
+horizontal_alignment = 2

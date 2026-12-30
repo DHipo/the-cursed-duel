@@ -1,31 +1,30 @@
-//! Projectile flight, impacts, and the delayed echoes they plant.
+//! Projectile spawning, flight, clashes, and hit detection.
 
 use glam::{Vec2, Vec3};
 
-use super::hits::faces_attacker;
+use super::impact::{Delivery, ImpactContact, PerfectUpgrade, resolve_impact};
 use super::movement::rotate_toward_2d;
-use super::vanish::try_just_frame_vanish;
 use crate::DT_SECONDS;
 use crate::casting::CastPower;
-use crate::combat::{
-    ActionState, CombatEvent, CombatEvents, HitstunKind, sphere_hits_vertical_capsule,
-};
+use crate::combat::{CombatEvent, CombatEvents, sphere_hits_vertical_capsule};
 use crate::config::SimConfig;
+use crate::effects::apply_percent;
 use crate::input::FighterSlot;
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
+use crate::moves::MoveId;
 use crate::projectiles::{
-    DelayedEcho, ECHO_BLOCKSTUN_TICKS, ECHO_CHIP_DAMAGE, ECHO_DETONATION_DELAY_TICKS,
-    MAX_ACTIVE_PROJECTILES, Projectile, ProjectileKind, ProjectilePool, projectile_spec,
+    MAX_ACTIVE_PROJECTILES, PROJECTILE_SPAWN_FORWARD, Projectile, ProjectilePool, ProjectileSpec,
 };
 
 const PROJECTILE_SPAWN_HEIGHT: f32 = 1.1;
-const PROJECTILE_SPAWN_FORWARD: f32 = 1.1;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_projectile(
     owner: FighterSlot,
+    source: MoveId,
     caster: &FighterState,
     opponent_pos: Vec3,
-    kind: ProjectileKind,
+    spec: &'static ProjectileSpec,
     power: CastPower,
     pool: &mut ProjectilePool,
 ) {
@@ -41,14 +40,19 @@ pub(super) fn spawn_projectile(
         opponent_pos.z,
     );
     let dir = (target_chest - spawn_pos).normalize_or(Vec3::new(fwd.x, 0.0, fwd.y));
-    let spec = projectile_spec(kind);
+    let outgoing_damage_percent = caster.outgoing_damage_percent();
     pool.spawn(Projectile {
         owner,
-        kind,
+        source,
+        spec,
         position: spawn_pos,
         velocity: dir * spec.speed,
         radius: spec.radius * power.radius_scale(),
-        damage: power.scale_damage(spec.damage),
+        damage: apply_percent(
+            power.scale_damage(spec.on_hit.damage),
+            outgoing_damage_percent,
+        ),
+        outgoing_damage_percent,
         power,
         ticks_left: spec.lifetime_ticks,
     });
@@ -77,7 +81,7 @@ pub(super) fn step_and_resolve_projectiles(
             FighterSlot::P1 => p2.position,
             FighterSlot::P2 => p1.position,
         };
-        let spec = projectile_spec(proj.kind);
+        let spec = proj.spec;
         let homing_deg = spec.homing_deg_per_tick;
         if homing_deg > 0.0 {
             let cur_xz = Vec2::new(proj.velocity.x, proj.velocity.z);
@@ -117,27 +121,14 @@ pub(super) fn step_and_resolve_projectiles(
         }
     }
 
-    // Projectile vs defender capsule resolution.
+    // Projectile vs defender capsule detection.
     for slot in slots.iter_mut() {
         let Some(proj) = *slot else {
             continue;
         };
-        let (attacker_slot, defender_slot, attacker_pos, attacker_fwd, defender) = match proj.owner
-        {
-            FighterSlot::P1 => (
-                FighterSlot::P1,
-                FighterSlot::P2,
-                p1.position,
-                p1.facing,
-                &mut *p2,
-            ),
-            FighterSlot::P2 => (
-                FighterSlot::P2,
-                FighterSlot::P1,
-                p2.position,
-                p2.facing,
-                &mut *p1,
-            ),
+        let (attacker_slot, attacker, defender) = match proj.owner {
+            FighterSlot::P1 => (FighterSlot::P1, &mut *p1, &mut *p2),
+            FighterSlot::P2 => (FighterSlot::P2, &mut *p2, &mut *p1),
         };
         if defender.is_invulnerable() {
             continue;
@@ -153,113 +144,22 @@ pub(super) fn step_and_resolve_projectiles(
         }
 
         *slot = None;
-        let spec = projectile_spec(proj.kind);
-        let move_id = spec.move_id;
-
-        // Just-Frame Vanish also works against projectiles.
-        if try_just_frame_vanish(
-            defender_slot,
+        let _ = resolve_impact(
+            ImpactContact {
+                delivery: Delivery::Projectile,
+                attacker_slot,
+                move_id: Some(proj.source),
+                impact: proj.spec.on_hit,
+                power: proj.power,
+                outgoing_damage_percent: proj.outgoing_damage_percent,
+                prescaled_damage: Some(proj.damage),
+                perfect: PerfectUpgrade::None,
+            },
+            attacker,
             defender,
-            attacker_pos,
-            attacker_fwd,
             current_tick,
             cfg,
             events,
-        ) {
-            continue;
-        }
-
-        if matches!(defender.action, ActionState::Guarding { .. })
-            && faces_attacker(defender, attacker_pos)
-        {
-            defender.action = ActionState::Guarding {
-                blockstun_ticks: spec.blockstun_ticks,
-            };
-            defender.hitstop_ticks = spec.hitstop_ticks;
-            events.push(CombatEvent::AttackBlocked {
-                attacker: attacker_slot,
-                defender: defender_slot,
-                move_id,
-            });
-            continue;
-        }
-
-        let damage = proj.damage;
-        defender.hp = defender.hp.saturating_sub(damage);
-        defender.hitstop_ticks = spec.hitstop_ticks;
-
-        if let Some(echo_damage) = spec.planted_echo_damage {
-            defender.pending_echo = Some(DelayedEcho {
-                attacker: attacker_slot,
-                ticks_left: ECHO_DETONATION_DELAY_TICKS,
-                damage: proj.power.scale_damage(echo_damage),
-            });
-        }
-        let away = resolve_lock_on_xz(attacker_pos, defender.position, attacker_fwd);
-        let reaction = spec.reaction;
-        defender.action = ActionState::Hitstun {
-            kind: reaction.kind,
-            ticks_left: reaction.stun_ticks,
-            velocity: Vec3::new(
-                away.x * reaction.speed_away,
-                reaction.speed_y,
-                away.y * reaction.speed_away,
-            ),
-        };
-
-        events.push(CombatEvent::HitLanded {
-            attacker: attacker_slot,
-            defender: defender_slot,
-            move_id,
-            damage,
-            guard_broken: false,
-        });
-    }
-}
-
-pub(super) fn tick_pending_echo(
-    slot: FighterSlot,
-    defender: &mut FighterState,
-    events: &mut CombatEvents,
-) {
-    let Some(mut echo) = defender.pending_echo else {
-        return;
-    };
-    if echo.ticks_left > 1 {
-        echo.ticks_left -= 1;
-        defender.pending_echo = Some(echo);
-        return;
-    }
-
-    defender.pending_echo = None;
-    if defender.is_invulnerable() {
-        return;
-    }
-
-    if matches!(defender.action, ActionState::Guarding { .. }) {
-        defender.hp = defender.hp.saturating_sub(ECHO_CHIP_DAMAGE);
-        defender.action = ActionState::Guarding {
-            blockstun_ticks: ECHO_BLOCKSTUN_TICKS,
-        };
-        events.push(CombatEvent::DelayedDetonation {
-            attacker: echo.attacker,
-            defender: slot,
-            damage: ECHO_CHIP_DAMAGE,
-            blocked: true,
-        });
-    } else {
-        defender.hp = defender.hp.saturating_sub(echo.damage);
-        defender.hitstop_ticks = 6;
-        defender.action = ActionState::Hitstun {
-            kind: HitstunKind::Light,
-            ticks_left: 20,
-            velocity: Vec3::new(0.0, 2.5, 0.0),
-        };
-        events.push(CombatEvent::DelayedDetonation {
-            attacker: echo.attacker,
-            defender: slot,
-            damage: echo.damage,
-            blocked: false,
-        });
+        );
     }
 }

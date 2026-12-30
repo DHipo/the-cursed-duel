@@ -1,0 +1,241 @@
+[gd_scene format=3]
+
+[node name="SelectSide" type="PanelContainer"]
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+theme_type_variation = &"SelectCardWaiting"
+
+[node name="SideVBox" type="VBoxContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="SideTopRow" type="HBoxContainer" parent="SideVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="SideTagLabel" type="Label" parent="SideVBox/SideTopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SelectSideTag"
+text = "J1"
+
+[node name="SideStatusLabel" type="Label" parent="SideVBox/SideTopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"SelectStatusWaiting"
+text = "Eligiendo"
+horizontal_alignment = 2
+
+[node name="FighterNameLabel" type="Label" parent="SideVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"SelectFighterName"
+text = "Fighter"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="PowerRow" type="HBoxContainer" parent="SideVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="PowerTierLabel" type="Label" parent="SideVBox/PowerRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 0)
+layout_mode = 2
+theme_type_variation = &"SelectPowerLabel"
+text = "Estándar"
+
+[node name="PowerMarks" type="HBoxContainer" parent="SideVBox/PowerRow"]
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 5
+
+[node name="PowerMark1" type="Panel" parent="SideVBox/PowerRow/PowerMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PowerMarkEmpty"
+
+[node name="PowerMark2" type="Panel" parent="SideVBox/PowerRow/PowerMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PowerMarkEmpty"
+
+[node name="PowerMark3" type="Panel" parent="SideVBox/PowerRow/PowerMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PowerMarkEmpty"
+
+[node name="PowerMark4" type="Panel" parent="SideVBox/PowerRow/PowerMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PowerMarkEmpty"
+
+[node name="PowerMark5" type="Panel" parent="SideVBox/PowerRow/PowerMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 12)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PowerMarkEmpty"
+
+[node name="StatsVBox" type="VBoxContainer" parent="SideVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 4
+
+[node name="StatRow1" type="HBoxContainer" parent="SideVBox/StatsVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Stat1Label" type="Label" parent="SideVBox/StatsVBox/StatRow1"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatLabel"
+text = "Salud"
+
+[node name="Stat1Bar" type="ProgressBar" parent="SideVBox/StatsVBox/StatRow1"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"SelectStatBar"
+max_value = 1.0
+step = 0.0
+value = 0.5
+show_percentage = false
+
+[node name="Stat1Value" type="Label" parent="SideVBox/StatsVBox/StatRow1"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatValue"
+text = "1000"
+horizontal_alignment = 2
+
+[node name="StatRow2" type="HBoxContainer" parent="SideVBox/StatsVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Stat2Label" type="Label" parent="SideVBox/StatsVBox/StatRow2"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatLabel"
+text = "Daño"
+
+[node name="Stat2Bar" type="ProgressBar" parent="SideVBox/StatsVBox/StatRow2"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"SelectStatBar"
+max_value = 1.0
+step = 0.0
+value = 0.5
+show_percentage = false
+
+[node name="Stat2Value" type="Label" parent="SideVBox/StatsVBox/StatRow2"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatValue"
+text = "100%"
+horizontal_alignment = 2
+
+[node name="StatRow3" type="HBoxContainer" parent="SideVBox/StatsVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Stat3Label" type="Label" parent="SideVBox/StatsVBox/StatRow3"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatLabel"
+text = "Velocidad"
+
+[node name="Stat3Bar" type="ProgressBar" parent="SideVBox/StatsVBox/StatRow3"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"SelectStatBar"
+max_value = 1.0
+step = 0.0
+value = 0.67
+show_percentage = false
+
+[node name="Stat3Value" type="Label" parent="SideVBox/StatsVBox/StatRow3"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatValue"
+text = "100%"
+horizontal_alignment = 2
+
+[node name="StatRow4" type="HBoxContainer" parent="SideVBox/StatsVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="Stat4Label" type="Label" parent="SideVBox/StatsVBox/StatRow4"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatLabel"
+text = "Energía"
+
+[node name="Stat4Bar" type="ProgressBar" parent="SideVBox/StatsVBox/StatRow4"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+theme_type_variation = &"SelectStatBar"
+max_value = 1.0
+step = 0.0
+value = 0.5
+show_percentage = false
+
+[node name="Stat4Value" type="Label" parent="SideVBox/StatsVBox/StatRow4"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+theme_type_variation = &"SelectStatValue"
+text = "1000"
+horizontal_alignment = 2
+
+[node name="SideTechniquesHeader" type="Label" parent="SideVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ControlsSectionHeader"
+text = "Técnicas"
+
+[node name="SideTechniqueRows" type="VBoxContainer" parent="SideVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2

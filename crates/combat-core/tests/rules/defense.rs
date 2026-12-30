@@ -36,7 +36,7 @@ fn uncharged_heavy_is_blocked_while_charged_heavy_breaks_guard() {
         }
     }
     assert!(blocked);
-    assert_eq!(sim_tap.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim_tap.p2().hp, sim_tap.p2().stats().max_hp);
 
     let mut sim_charge = close_range_duel();
     let _ = sim_charge.step(DualInputFrame {
@@ -81,7 +81,7 @@ fn uncharged_heavy_is_blocked_while_charged_heavy_breaks_guard() {
         }
     }
     assert!(guard_broken);
-    assert_eq!(sim_charge.p2().hp, DEFAULT_MAX_HP - 175);
+    assert_eq!(sim_charge.p2().hp, sim_charge.p2().stats().max_hp - 175);
 }
 
 #[test]
@@ -207,16 +207,16 @@ fn just_frame_guard_triggers_vanish_and_respects_cooldown() {
     assert!(vanished);
     assert!(sim.p2().vanish_cooldown_ticks > 0);
     assert_eq!(sim.p2().energy, energy_before - VANISH_ENERGY_COST);
-    assert_eq!(sim.p2().hp, DEFAULT_MAX_HP);
+    assert_eq!(sim.p2().hp, sim.p2().stats().max_hp);
 }
 
-// --- Stage 1.3 Energy, Critical Flash & Asymmetric Kit Tests ---
+// --- Stage 1.3 Energy, Perfect Hit & Asymmetric Kit Tests ---
 
 #[test]
 fn vanish_consumes_energy_and_fails_when_energy_is_insufficient() {
     let mut sim = close_range_duel();
     let energy_before = sim.p2().energy;
-    // Spend P2 energy via RepulsorBlast (280) while P1 blocks -> leaves P2 below 150 CE.
+    // Spend P2 energy via RepulsorBlast (280) while P1 blocks -> leaves P2 below 150 energy.
     let _ = sim.step(DualInputFrame {
         p1: PlayerInputFrame {
             guard_down: true,

@@ -1,0 +1,107 @@
+[gd_scene format=3]
+
+[node name="FighterPanel" type="VBoxContainer"]
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="BarsPlate" type="PanelContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"HudPlate"
+
+[node name="BarsVBox" type="VBoxContainer" parent="BarsPlate"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="HeaderRow" type="HBoxContainer" parent="BarsPlate/BarsVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="NameLabel" type="Label" parent="BarsPlate/BarsVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"NameLabel"
+text = "Fighter"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="RoundMarks" type="HBoxContainer" parent="BarsPlate/BarsVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="RoundMark1" type="Panel" parent="BarsPlate/BarsVBox/HeaderRow/RoundMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 18)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"RoundMarkEmpty"
+
+[node name="RoundMark2" type="Panel" parent="BarsPlate/BarsVBox/HeaderRow/RoundMarks"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(18, 18)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"RoundMarkEmpty"
+
+[node name="HealthBar" type="ProgressBar" parent="BarsPlate/BarsVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"HealthBar"
+max_value = 1.0
+step = 0.0
+value = 1.0
+show_percentage = false
+
+[node name="EnergyBar" type="ProgressBar" parent="BarsPlate/BarsVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"EnergyBar"
+max_value = 1.0
+step = 0.0
+value = 0.3
+show_percentage = false
+
+[node name="EffectList" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="ComboPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_type_variation = &"ComboPanel"
+
+[node name="ComboLabel" type="Label" parent="ComboPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"ComboLabel"
+text = "2 GOLPES"
+
+[node name="CalloutPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 0
+mouse_filter = 2
+theme_type_variation = &"CalloutPanel"
+
+[node name="CalloutLabel" type="Label" parent="CalloutPanel"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"CalloutLabel"
+text = "ESQUIVE"

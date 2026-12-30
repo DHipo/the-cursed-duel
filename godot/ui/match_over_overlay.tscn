@@ -1,0 +1,62 @@
+[gd_scene format=3]
+
+[node name="MatchOverOverlay" type="Control"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="MatchOverDim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.03, 0.04, 0.07, 0.72)
+
+[node name="MatchOverCenter" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="MatchOverCard" type="PanelContainer" parent="MatchOverCenter"]
+custom_minimum_size = Vector2(440, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_type_variation = &"PauseCard"
+
+[node name="MatchOverVBox" type="VBoxContainer" parent="MatchOverCenter/MatchOverCard"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="MatchOverTitleLabel" type="Label" parent="MatchOverCenter/MatchOverCard/MatchOverVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"PauseTitleLabel"
+text = "GANA J1"
+horizontal_alignment = 1
+
+[node name="MatchOverMenuList" type="VBoxContainer" parent="MatchOverCenter/MatchOverCard/MatchOverVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="MatchOverHintLabel" type="Label" parent="MatchOverCenter/MatchOverCard/MatchOverVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"PauseHintLabel"
+text = "W/S o Flechas: elegir  ·  J / Enter: aceptar"
+horizontal_alignment = 1

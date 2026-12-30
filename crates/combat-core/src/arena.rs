@@ -1,5 +1,7 @@
 mod actions;
+mod consequences;
 mod hits;
+mod impact;
 mod movement;
 mod projectiles;
 mod techniques;
@@ -10,21 +12,22 @@ mod vanish;
 use glam::{Vec2, Vec3};
 
 use crate::Tick;
-use crate::archetype::{
-    ENERGY_REGEN_AMOUNT, ENERGY_REGEN_INTERVAL_TICKS, FighterArchetype, MAX_ENERGY,
-    scale_energy_gain,
-};
 use crate::camera::CameraPose;
 use crate::combat::{ActionState, CombatEvent, CombatEvents};
 use crate::config::{ConfigError, SimConfig};
+use crate::economy::ENERGY_REGEN_INTERVAL_TICKS;
+use crate::fighters::FighterArchetype;
 use crate::frame_meter::{FrameMeter, FrameStateKind};
 use crate::input::{DualInputFrame, FighterSlot};
 use crate::locomotion::{FighterState, resolve_lock_on_xz};
 use crate::projectiles::ProjectilePool;
+use crate::rituals::RitualSpec;
 use actions::advance_fighter_tick;
+use consequences::{perform_ritual, run_move_triggers};
 use hits::resolve_combat_collisions;
+use impact::tick_planted_impacts;
 use movement::{clamp_fighter_to_arena, resolve_pushboxes};
-use projectiles::{step_and_resolve_projectiles, tick_pending_echo};
+use projectiles::step_and_resolve_projectiles;
 use vanish::try_stun_cancel_vanish;
 
 const SPAWN_HALF_SEPARATION: f32 = 3.5;
@@ -45,11 +48,11 @@ pub struct ArenaSimulation {
 }
 
 impl ArenaSimulation {
-    /// Creates a new validated arena simulation at tick 0 (`VesselBrawler` vs `ArcaneZoner`).
+    /// Creates a new validated arena simulation at tick 0 (`Brawler` vs `ArcaneZoner`).
     pub fn new(config: SimConfig) -> Result<Self, ConfigError> {
         Self::with_archetypes(
             config,
-            FighterArchetype::VesselBrawler,
+            FighterArchetype::Brawler,
             FighterArchetype::ArcaneZoner,
         )
     }
@@ -80,7 +83,7 @@ impl ArenaSimulation {
     #[must_use]
     pub fn default_duel() -> Self {
         let config = SimConfig::default_duel();
-        let p1_arch = FighterArchetype::VesselBrawler;
+        let p1_arch = FighterArchetype::Brawler;
         let p2_arch = FighterArchetype::ArcaneZoner;
         let (p1, p2) = initial_fighters(p1_arch, p2_arch);
         let camera = CameraPose::initial(&p1, &p2, &config);
@@ -149,7 +152,7 @@ impl ArenaSimulation {
             &mut events,
         );
 
-        // Phase 2: Cooldowns, Awakened Zone timer, delayed echoes & hitstop gate.
+        // Phase 2: Cooldowns, Momentum timer, delayed echoes & hitstop gate.
         self.p1.vanish_cooldown_ticks = self.p1.vanish_cooldown_ticks.saturating_sub(1);
         self.p2.vanish_cooldown_ticks = self.p2.vanish_cooldown_ticks.saturating_sub(1);
 
@@ -158,7 +161,7 @@ impl ArenaSimulation {
             self.p1.input_buffer.freeze_age_for_hitstop();
             true
         } else {
-            tick_energy_and_zone(&mut self.p1, current_tick);
+            tick_energy_and_effects(&mut self.p1, current_tick);
             false
         };
         let p2_frozen = if self.p2.hitstop_ticks > 0 {
@@ -166,15 +169,27 @@ impl ArenaSimulation {
             self.p2.input_buffer.freeze_age_for_hitstop();
             true
         } else {
-            tick_energy_and_zone(&mut self.p2, current_tick);
+            tick_energy_and_effects(&mut self.p2, current_tick);
             false
         };
 
         if !p1_frozen {
-            tick_pending_echo(FighterSlot::P1, &mut self.p1, &mut events);
+            tick_planted_impacts(
+                &mut self.p1,
+                &mut self.p2,
+                current_tick,
+                &self.config,
+                &mut events,
+            );
         }
         if !p2_frozen {
-            tick_pending_echo(FighterSlot::P2, &mut self.p2, &mut events);
+            tick_planted_impacts(
+                &mut self.p2,
+                &mut self.p1,
+                current_tick,
+                &self.config,
+                &mut events,
+            );
         }
 
         // Phase 3 & 4: Action transitions, BT3 techniques, cancel DAG, kinematics & homing.
@@ -232,7 +247,8 @@ impl ArenaSimulation {
             self.p2.facing = resolve_lock_on_xz(p2_post, p1_post, self.p2.facing);
         }
 
-        // Phase 5: Simultaneous melee & projectile collisions.
+        // Phase 5: Simultaneous move triggers, then melee & projectile collisions.
+        run_move_triggers(&mut self.p1, !p1_frozen, &mut self.p2, !p2_frozen);
         resolve_combat_collisions(
             &mut self.p1,
             &mut self.p2,
@@ -257,7 +273,7 @@ impl ArenaSimulation {
             matches!(
                 e,
                 CombatEvent::HitLanded { .. }
-                    | CombatEvent::CriticalFlash { .. }
+                    | CombatEvent::PerfectHit { .. }
                     | CombatEvent::AttackBlocked { .. }
             )
         }) {
@@ -276,6 +292,17 @@ impl ArenaSimulation {
         self.camera.step(&self.p1, &self.p2, &self.config);
         self.tick = self.tick.next();
         events
+    }
+
+    /// Pays `ritual.price` and applies `ritual.effects` through the shared consequence pipeline.
+    /// Returns `false` with no state change when the caster is knocked out or cannot pay an
+    /// `Energy` price.
+    pub fn perform_ritual(&mut self, slot: FighterSlot, ritual: &'static RitualSpec) -> bool {
+        let (caster, rival) = match slot {
+            FighterSlot::P1 => (&mut self.p1, &mut self.p2),
+            FighterSlot::P2 => (&mut self.p2, &mut self.p1),
+        };
+        perform_ritual(slot, caster, rival, ritual)
     }
 
     #[must_use]
@@ -313,6 +340,11 @@ impl ArenaSimulation {
             FighterSlot::P1 => &mut self.p1,
             FighterSlot::P2 => &mut self.p2,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn projectiles_mut(&mut self) -> &mut ProjectilePool {
+        &mut self.projectiles
     }
 
     #[must_use]
@@ -363,7 +395,7 @@ fn settle_knock_out(fighter: &mut FighterState) {
     if !fighter.is_knocked_out() {
         return;
     }
-    fighter.pending_echo = None;
+    fighter.planted.clear();
     if matches!(
         fighter.action,
         ActionState::Hitstun { .. } | ActionState::Knockdown { .. }
@@ -385,18 +417,11 @@ const fn should_auto_lock_facing(action: ActionState) -> bool {
     )
 }
 
-/// Passive regeneration plus the Awakened Zone timer, which also carries the flash stacks.
-fn tick_energy_and_zone(fighter: &mut FighterState, current_tick: u32) {
-    fighter.awakened_ticks = fighter.awakened_ticks.saturating_sub(1);
-    if fighter.awakened_ticks == 0 {
-        fighter.flash_stacks = 0;
-    }
+/// Advances active effects and passive energy regeneration.
+fn tick_energy_and_effects(fighter: &mut FighterState, current_tick: u32) {
+    fighter.tick_effects();
     if current_tick % ENERGY_REGEN_INTERVAL_TICKS == ENERGY_REGEN_INTERVAL_TICKS - 1 {
-        gain_energy(fighter, ENERGY_REGEN_AMOUNT);
+        let regen = fighter.stats().energy_regen;
+        fighter.gain_energy(regen);
     }
-}
-
-fn gain_energy(fighter: &mut FighterState, base_gain: u16) {
-    let gain = scale_energy_gain(base_gain, fighter.awakened_ticks > 0);
-    fighter.energy = fighter.energy.saturating_add(gain).min(MAX_ENERGY);
 }

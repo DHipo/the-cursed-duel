@@ -75,3 +75,35 @@ pub fn p1_only(p1: PlayerInputFrame) -> DualInputFrame {
         p2: PlayerInputFrame::NEUTRAL,
     }
 }
+
+/// Steps from close range until P1's Rush1 connects and enters hitstop.
+pub fn land_rush1_into_hitstop(
+    p1_arch: FighterArchetype,
+    p2_arch: FighterArchetype,
+) -> ArenaSimulation {
+    let mut sim = close_range_with(p1_arch, p2_arch);
+    let _ = sim.step(p1_tap_light());
+    let mut hit = false;
+    for _ in 0..12 {
+        let evs = sim.step(DualInputFrame::NEUTRAL);
+        if evs.iter().any(|e| {
+            matches!(
+                e,
+                CombatEvent::HitLanded {
+                    attacker: FighterSlot::P1,
+                    move_id: MoveId::Rush1,
+                    ..
+                }
+            )
+        }) {
+            hit = true;
+            break;
+        }
+    }
+    assert!(hit, "{p1_arch:?} Rush1 did not connect");
+    assert!(
+        sim.p1().hitstop_ticks > 0,
+        "{p1_arch:?} Rush1 did not enter hitstop"
+    );
+    sim
+}

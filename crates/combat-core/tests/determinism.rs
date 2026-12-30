@@ -1,11 +1,10 @@
 //! Guarantees that every refactor has to keep, checked only through the public API.
 
 use combat_core::{
-    ArenaSimulation, BoostKeys, DEFAULT_MAX_HP, DualInputFrame, FighterArchetype, LockOnMoveInput,
-    MAX_ENERGY, PlayerInputFrame,
+    ArenaSimulation, BoostKeys, DualInputFrame, FighterArchetype, LockOnMoveInput, PlayerInputFrame,
 };
 
-const BRAWLER: FighterArchetype = FighterArchetype::VesselBrawler;
+const BRAWLER: FighterArchetype = FighterArchetype::Brawler;
 const ZONER: FighterArchetype = FighterArchetype::ArcaneZoner;
 
 /// Seeded button masher. Buttons stay down for a few ticks, so holds and charges happen too.
@@ -166,8 +165,9 @@ fn random_inputs_never_break_invariants() {
             step_and_restart(&mut sim, inputs());
             for fighter in [sim.p1(), sim.p2()] {
                 let context = format!("seed {seed} tick {tick} {:?}", fighter.action);
-                assert!(fighter.hp <= DEFAULT_MAX_HP, "{context}");
-                assert!(fighter.energy <= MAX_ENERGY, "{context}");
+                let stats = fighter.stats();
+                assert!(fighter.hp <= stats.max_hp, "{context}");
+                assert!(fighter.energy <= stats.max_energy, "{context}");
                 assert!(fighter.position.is_finite(), "{context}");
                 assert!(fighter.velocity.is_finite(), "{context}");
                 assert!(fighter.position.y >= 0.0, "{context}");
@@ -198,7 +198,9 @@ fn swapping_ports_swaps_the_result() {
             assert_eq!(sim.p1().energy, swapped.p2().energy, "{context}");
             assert_eq!(sim.p2().energy, swapped.p1().energy, "{context}");
         }
-        damaged += u32::from(sim.p1().hp.min(sim.p2().hp) < DEFAULT_MAX_HP);
+        damaged += u32::from(
+            sim.p1().hp < sim.p1().stats().max_hp || sim.p2().hp < sim.p2().stats().max_hp,
+        );
     }
     assert!(damaged > 50, "the fights barely had any contact: {damaged}");
 }

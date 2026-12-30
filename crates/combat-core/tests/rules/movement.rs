@@ -127,10 +127,7 @@ fn jump_arcs_and_lands_cleanly_at_ground_level() {
 #[test]
 fn pushbox_collision_is_symmetric_with_zero_port_priority() {
     let mut sim = ArenaSimulation::default_duel();
-    sim.set_archetypes(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::VesselBrawler,
-    );
+    sim.set_archetypes(FighterArchetype::Brawler, FighterArchetype::Brawler);
     let both_forward = DualInputFrame {
         p1: PlayerInputFrame {
             movement: LockOnMoveInput {

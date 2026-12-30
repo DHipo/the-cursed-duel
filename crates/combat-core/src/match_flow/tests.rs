@@ -1,9 +1,8 @@
 use super::*;
-use crate::archetype::STARTING_ENERGY;
 use crate::combat::ActionState;
+use crate::fighters::brawler::ECHO_DETONATION;
+use crate::impact::PlantedImpact;
 use crate::input::PlayerInputFrame;
-use crate::moves::DEFAULT_MAX_HP;
-use crate::projectiles::DelayedEcho;
 
 const LIGHT: PlayerInputFrame = PlayerInputFrame {
     light_just_pressed: true,
@@ -24,10 +23,7 @@ fn step_n(game: &mut MatchSimulation, count: u16, inputs: DualInputFrame) {
 }
 
 fn new_match() -> MatchSimulation {
-    MatchSimulation::new(
-        FighterArchetype::VesselBrawler,
-        FighterArchetype::ArcaneZoner,
-    )
+    MatchSimulation::new(FighterArchetype::Brawler, FighterArchetype::ArcaneZoner)
 }
 
 fn fighting() -> MatchSimulation {
@@ -41,10 +37,11 @@ fn fighting() -> MatchSimulation {
 fn doom(game: &mut MatchSimulation, victim: FighterSlot) {
     let fighter = game.arena.fighter_mut(victim);
     fighter.hp = 1;
-    fighter.pending_echo = Some(DelayedEcho {
+    fighter.planted.plant(PlantedImpact {
         attacker: victim.opponent(),
         ticks_left: 1,
-        damage: 60,
+        impact: &ECHO_DETONATION,
+        damage: ECHO_DETONATION.damage,
     });
 }
 
@@ -101,8 +98,10 @@ fn knock_out_awards_the_round_and_starts_the_next_one_fresh() {
     );
     assert_eq!(game.round_number(), 2);
     for slot in [FighterSlot::P1, FighterSlot::P2] {
-        assert_eq!(game.arena().fighter(slot).hp, DEFAULT_MAX_HP);
-        assert_eq!(game.arena().fighter(slot).energy, STARTING_ENERGY);
+        let fighter = game.arena().fighter(slot);
+        let stats = fighter.stats();
+        assert_eq!(fighter.hp, stats.max_hp);
+        assert_eq!(fighter.energy, stats.starting_energy);
     }
     assert!(game.arena().projectiles().is_empty());
 }

@@ -15,15 +15,15 @@ pub enum AttackContact {
 }
 
 /// Follow-up press tracking while an attack has not connected yet.
-/// A second press before impact forfeits the flash, so mashing never pays off.
+/// A second press before impact forfeits the perfect hit, so mashing never pays off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FlashTiming {
+pub enum PerfectTiming {
     Waiting,
     PressedAt(u16),
     Forfeited,
 }
 
-impl FlashTiming {
+impl PerfectTiming {
     #[must_use]
     pub const fn after_press(self, tick: u16) -> Self {
         match self {
@@ -72,10 +72,11 @@ pub enum ActionState {
         move_id: MoveId,
         tick: u16,
         charged: bool,
-        critical_flash: bool,
-        flash_timing: FlashTiming,
+        perfect_hit: bool,
+        perfect_timing: PerfectTiming,
         power: CastPower,
         contact: AttackContact,
+        strikes_spent: u8,
     },
     Guarding {
         blockstun_ticks: u16,
@@ -109,10 +110,11 @@ impl ActionState {
             move_id,
             tick: 1,
             charged: false,
-            critical_flash: false,
-            flash_timing: FlashTiming::Waiting,
+            perfect_hit: false,
+            perfect_timing: PerfectTiming::Waiting,
             power,
             contact: AttackContact::Whiffed,
+            strikes_spent: 0,
         }
     }
 
@@ -146,10 +148,13 @@ impl ActionState {
         else {
             return false;
         };
-        move_spec(move_id)
-            .cancel_routes
+        let spec = move_spec(move_id);
+        spec.cancel_routes
             .iter()
             .any(|route| route.is_open(tick, contact))
+            || spec
+                .technique_window
+                .is_some_and(|w| w.is_open(tick, contact))
     }
 
     /// Remaining committed ticks before the fighter returns to neutral control.
@@ -232,7 +237,7 @@ pub enum CombatEvent {
         damage: u16,
         guard_broken: bool,
     },
-    CriticalFlash {
+    PerfectHit {
         attacker: FighterSlot,
         defender: FighterSlot,
         damage: u16,
